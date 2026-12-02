@@ -7,10 +7,10 @@ import (
 	"runtime"
 	"strings"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/clientip"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/entity"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
+	"z-ui/internal/logger"
+	"z-ui/internal/util/clientip"
+	"z-ui/internal/web/entity"
+	"z-ui/internal/web/service"
 
 	"github.com/gin-gonic/gin"
 )

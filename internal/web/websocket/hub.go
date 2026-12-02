@@ -7,7 +7,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
+	"z-ui/internal/logger"
 )
 
 // MessageType identifies the kind of WebSocket message.
@@ -15,14 +15,10 @@ type MessageType string
 
 const (
 	MessageTypeStatus       MessageType = "status"
-	MessageTypeTraffic      MessageType = "traffic"
-	MessageTypeInbounds     MessageType = "inbounds"
-	MessageTypeOutbounds    MessageType = "outbounds"
-	MessageTypeNodes        MessageType = "nodes"
+	MessageTypeFleet        MessageType = "fleet"
+	MessageTypeProxies      MessageType = "proxies"
+	MessageTypeGroups       MessageType = "groups"
 	MessageTypeNotification MessageType = "notification"
-	MessageTypeXrayState    MessageType = "xray_state"
-	MessageTypeClientStats  MessageType = "client_stats"
-	MessageTypeClients      MessageType = "clients"
 	MessageTypeInvalidate   MessageType = "invalidate"
 	maxMessageSize                      = 10 * 1024 * 1024 // 10MB
 
@@ -94,13 +90,11 @@ func NewHub() *Hub {
 	}
 }
 
-// Traffic messages carry independent partial updates from Xray, TUIC, and node
-// polling jobs. Throttling by message type would silently discard one source
-// when two jobs publish within the throttle window.
+// Fleet messages carry independent partial updates, so only list-type payloads
+// are throttled; throttling fleet would drop one source inside the window.
 var throttledMessageTypes = map[MessageType]struct{}{
-	MessageTypeInbounds:    {},
-	MessageTypeOutbounds:   {},
-	MessageTypeClientStats: {},
+	MessageTypeProxies: {},
+	MessageTypeGroups:  {},
 }
 
 func (h *Hub) shouldThrottle(msgType MessageType) bool {

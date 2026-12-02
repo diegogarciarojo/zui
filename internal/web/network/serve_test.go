@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
+	"z-ui/internal/logger"
 )
 
 type failingListener struct{ err error }

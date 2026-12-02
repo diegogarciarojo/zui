@@ -12,7 +12,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/util/sys"
+	"z-ui/internal/util/sys"
 )
 
 // Each listener can take up to 30 seconds to drain ordinary HTTP traffic.
@@ -24,8 +24,7 @@ type panelRestartPhase struct {
 }
 
 type panelRestartSignals struct {
-	shutdown    bool
-	restartXray bool
+	shutdown bool
 }
 
 func runPanelRestart(signals <-chan os.Signal, budget time.Duration, phases ...panelRestartPhase) (panelRestartSignals, error) {
@@ -75,10 +74,8 @@ func runPanelRestart(signals <-chan os.Signal, budget time.Duration, phases ...p
 				continue
 			}
 			switch sig {
-			case syscall.SIGHUP:
+			case syscall.SIGHUP, sys.SIGUSR1:
 				continue
-			case sys.SIGUSR1:
-				pending.restartXray = true
 			default:
 				// Let the current restart finish within its existing deadline,
 				// then let the signal loop stop the new generation gracefully.

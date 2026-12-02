@@ -1,4 +1,4 @@
-// Package global provides global variables and interfaces for accessing web and subscription servers.
+// Package global gives packages access to the running web server and the restart hook.
 package global
 
 import (
@@ -12,7 +12,6 @@ import (
 var (
 	serverMu  sync.RWMutex
 	webServer WebServer
-	subServer SubServer
 
 	restartHookMu sync.RWMutex
 	restartHook   func()
@@ -23,11 +22,6 @@ type WebServer interface {
 	GetCron() *cron.Cron     // Get the cron scheduler
 	GetCtx() context.Context // Get the server context
 	GetWSHub() any           // Get the WebSocket hub (using any to avoid circular dependency)
-}
-
-// SubServer interface defines methods for accessing the subscription server instance.
-type SubServer interface {
-	GetCtx() context.Context // Get the server context
 }
 
 // SetWebServer sets the global web server instance.
@@ -42,20 +36,6 @@ func GetWebServer() WebServer {
 	serverMu.RLock()
 	defer serverMu.RUnlock()
 	return webServer
-}
-
-// SetSubServer sets the global subscription server instance.
-func SetSubServer(s SubServer) {
-	serverMu.Lock()
-	defer serverMu.Unlock()
-	subServer = s
-}
-
-// GetSubServer returns the global subscription server instance.
-func GetSubServer() SubServer {
-	serverMu.RLock()
-	defer serverMu.RUnlock()
-	return subServer
 }
 
 // SetRestartHook registers a callback that triggers an in-process panel

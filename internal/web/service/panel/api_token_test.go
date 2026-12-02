@@ -8,13 +8,19 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/config"
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/dbtest"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
+	"z-ui/internal/config"
+	"z-ui/internal/database"
+	"z-ui/internal/database/dbtest"
+	"z-ui/internal/database/model"
 )
 
 var errInjectedTokenCreate = errors.New("injected token create failure")
+
+func setupAPITokenTestDB(t *testing.T) {
+	t.Helper()
+	t.Setenv("ZUI_DB_FOLDER", t.TempDir())
+	dbtest.InitDB(t, config.GetDBPath())
+}
 
 func TestApiTokenCreatedAtSeconds(t *testing.T) {
 	tests := []struct {
@@ -37,7 +43,7 @@ func TestApiTokenCreatedAtSeconds(t *testing.T) {
 }
 
 func TestRecreateByNamePreservesTokenWhenReplacementFails(t *testing.T) {
-	t.Setenv("XUI_DB_FOLDER", t.TempDir())
+	t.Setenv("ZUI_DB_FOLDER", t.TempDir())
 	dbtest.InitDB(t, config.GetDBPath())
 
 	svc := ApiTokenService{}
@@ -71,7 +77,7 @@ func TestRecreateByNamePreservesTokenWhenReplacementFails(t *testing.T) {
 // Create caps the name at 64 characters; RecreateByName writes the same column
 // and now takes operator input from -tokenName, so it must cap it too.
 func TestRecreateByNameRejectsOverlongName(t *testing.T) {
-	t.Setenv("XUI_DB_FOLDER", t.TempDir())
+	t.Setenv("ZUI_DB_FOLDER", t.TempDir())
 	dbtest.InitDB(t, config.GetDBPath())
 
 	const wantErr = "token name must be 64 characters or fewer"
@@ -92,7 +98,7 @@ func TestRecreateByNameRejectsOverlongName(t *testing.T) {
 // Rotating a monitor token through the CLI silently reissued it as admin,
 // because the replacement row took the column default instead of the old scope.
 func TestRecreateByNameKeepsReplacedTokenScope(t *testing.T) {
-	t.Setenv("XUI_DB_FOLDER", t.TempDir())
+	t.Setenv("ZUI_DB_FOLDER", t.TempDir())
 	dbtest.InitDB(t, config.GetDBPath())
 
 	svc := ApiTokenService{}
@@ -126,14 +132,12 @@ func TestRecreateByNameAppliesGivenScope(t *testing.T) {
 		want      string
 		wantErr   string
 	}{
-		{name: "replaces a monitor token as node-sync", seedScope: model.ApiScopeMonitor, scope: model.ApiScopeNodeSync, want: model.ApiScopeNodeSync},
-		{name: "replaces a monitor token as node-admin", seedScope: model.ApiScopeMonitor, scope: model.ApiScopeNodeAdmin, want: model.ApiScopeNodeAdmin},
 		{name: "creates a new token as monitor", scope: model.ApiScopeMonitor, want: model.ApiScopeMonitor},
-		{name: "refuses an unknown scope", seedScope: model.ApiScopeMonitor, scope: "root", want: model.ApiScopeMonitor, wantErr: "scope must be 'admin', 'monitor', 'node-sync', or 'node-admin'"},
+		{name: "refuses an unknown scope", seedScope: model.ApiScopeMonitor, scope: "root", want: model.ApiScopeMonitor, wantErr: "scope must be 'admin' or 'monitor'"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("XUI_DB_FOLDER", t.TempDir())
+			t.Setenv("ZUI_DB_FOLDER", t.TempDir())
 			dbtest.InitDB(t, config.GetDBPath())
 
 			svc := ApiTokenService{}
@@ -170,16 +174,16 @@ func TestRecreateByNameAppliesGivenScope(t *testing.T) {
 // A scope this build does not know, as after a downgrade, must not be guessed
 // as admin; the rotation fails and the stored row stays untouched.
 func TestRecreateByNameRefusesUnknownStoredScope(t *testing.T) {
-	t.Setenv("XUI_DB_FOLDER", t.TempDir())
+	t.Setenv("ZUI_DB_FOLDER", t.TempDir())
 	dbtest.InitDB(t, config.GetDBPath())
 
 	db := database.GetDB()
-	stored := model.ApiToken{Name: "remote", Token: "stored-hash", Enabled: true, Scope: "future-node-scope"}
+	stored := model.ApiToken{Name: "remote", Token: "stored-hash", Enabled: true, Scope: "future-scope"}
 	if err := db.Create(&stored).Error; err != nil {
 		t.Fatalf("seed remote: %v", err)
 	}
 
-	const wantErr = `token "remote" has unknown scope "future-node-scope"`
+	const wantErr = `token "remote" has unknown scope "future-scope"`
 	_, err := (&ApiTokenService{}).RecreateByName("remote", "")
 	if err == nil || strings.TrimSpace(err.Error()) != wantErr {
 		t.Fatalf("error = %v, want %q", err, wantErr)
@@ -196,9 +200,9 @@ func TestRecreateByNameRefusesUnknownStoredScope(t *testing.T) {
 // Rotating a token issued with an expiry through the API handed back one that
 // never expires, since the replacement row took ExpiresAt 0.
 func TestRecreateByNameKeepsReplacedTokenExpiry(t *testing.T) {
-	for _, scope := range []string{"", model.ApiScopeNodeSync} {
+	for _, scope := range []string{""} {
 		t.Run("scope="+scope, func(t *testing.T) {
-			t.Setenv("XUI_DB_FOLDER", t.TempDir())
+			t.Setenv("ZUI_DB_FOLDER", t.TempDir())
 			dbtest.InitDB(t, config.GetDBPath())
 
 			svc := ApiTokenService{}
@@ -227,7 +231,7 @@ func TestRecreateByNameKeepsReplacedTokenExpiry(t *testing.T) {
 func TestRecreateByNameRefusesExpiredToken(t *testing.T) {
 	for _, scope := range []string{"", model.ApiScopeAdmin} {
 		t.Run("scope="+scope, func(t *testing.T) {
-			t.Setenv("XUI_DB_FOLDER", t.TempDir())
+			t.Setenv("ZUI_DB_FOLDER", t.TempDir())
 			dbtest.InitDB(t, config.GetDBPath())
 
 			db := database.GetDB()
@@ -253,7 +257,7 @@ func TestRecreateByNameRefusesExpiredToken(t *testing.T) {
 }
 
 func TestRecreateByNameKeepsOneToken(t *testing.T) {
-	t.Setenv("XUI_DB_FOLDER", t.TempDir())
+	t.Setenv("ZUI_DB_FOLDER", t.TempDir())
 	dbtest.InitDB(t, config.GetDBPath())
 
 	svc := ApiTokenService{}

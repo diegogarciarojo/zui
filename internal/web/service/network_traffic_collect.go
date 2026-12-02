@@ -10,10 +10,10 @@ import (
 
 	"github.com/shirou/gopsutil/v4/net"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/entity"
+	"z-ui/internal/database"
+	"z-ui/internal/database/model"
+	"z-ui/internal/logger"
+	"z-ui/internal/web/entity"
 )
 
 type NetworkInterfaceOption struct {

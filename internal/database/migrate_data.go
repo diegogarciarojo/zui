@@ -12,62 +12,16 @@ import (
 	"strings"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
-
 	"gorm.io/driver/postgres"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 )
 
-// migrationModels is the FK-aware order in which tables are created and copied
-// during `x-ui migrate-db --dsn` (SQLite → PostgreSQL data migration) and in
-// related tests.
-//
-// Important: When adding a new top-level model (like OutboundSubscription),
-// you must add it here **in addition to** allModels() in internal/database/db.go;
-// TestMigrationModelsMatchPanelModels fails when the two lists drift apart.
-// This list is used for:
-//   - Creating the destination schema during cross-DB migration
-//   - Truncating tables
-//   - Copying data row-by-row
-//   - Resyncing Postgres sequences after bulk insert
-//
-// DumpSQLite / RestoreSQLite are schema-introspective (they read sqlite_master)
-// so they do not need manual updates.
+// migrationModels is the order in which tables are created and copied by
+// `z-ui migrate-db --dsn`; it is the same list the panel migrates.
 func migrationModels() []any {
-	return []any{
-		&model.User{},
-		&model.Setting{},
-		&model.HistoryOfSeeders{},
-		&model.Node{},
-		&model.ApiToken{},
-		&model.Inbound{},
-		&xray.ClientTraffic{},
-		&model.OutboundTraffics{},
-		&model.InboundClientIps{},
-		&model.ClientRecord{},
-		&model.ClientInbound{},
-		&model.ClientHwid{},
-		&model.ClientExternalLink{},
-		&model.ClientGroup{},
-		&model.HostGroupClientGroup{},
-		&model.InboundFallback{},
-		&model.Host{},
-		&model.HostTombstone{},
-		&model.NodeClientTraffic{},
-		&model.NodeClientIp{},
-		&model.ClientGlobalTraffic{},
-		&model.NodePendingReset{},
-		&model.NodePendingClientDelete{},
-		&model.OutboundSubscription{},
-		&model.SubBalancer{},
-		&model.TuicTrafficReceipt{},
-		&model.XrayTrafficReceipt{},
-		&model.ClientTrafficWindow{},
-		&model.ClientChangeLog{},
-	}
+	return allModels()
 }
 
 // MigrateData copies every row from the configured SQLite file at srcPath into
@@ -118,14 +72,6 @@ func MigrateData(srcPath, dstDSN string) error {
 
 	totalRows := 0
 	txErr := dst.Transaction(func(tx *gorm.DB) error {
-		// AutoMigrate re-creates the legacy client_traffics -> inbounds foreign key,
-		// but the running panel drops it (see dropLegacyForeignKeys) and tolerates
-		// client_traffics rows whose inbound was deleted. Drop it here too so copying
-		// such orphaned rows can't fail with an fk_inbounds_client_stats violation.
-		if err := tx.Exec("ALTER TABLE client_traffics DROP CONSTRAINT IF EXISTS fk_inbounds_client_stats").Error; err != nil {
-			return fmt.Errorf("drop legacy foreign key: %w", err)
-		}
-
 		// Empty the destination tables before copying: a fresh PostgreSQL DB
 		// already holds an auto-seeded admin (id=1) from any prior panel start,
 		// so a plain INSERT with explicit ids would collide on users_pkey. Only
@@ -156,7 +102,7 @@ func MigrateData(srcPath, dstDSN string) error {
 	}
 
 	log.Printf("Migration complete: %d rows across %d tables.", totalRows, len(migrationModels()))
-	log.Println("Set XUI_DB_TYPE=postgres and XUI_DB_DSN=... in /etc/default/x-ui, then restart x-ui.")
+	log.Println("Set ZUI_DB_TYPE=postgres and ZUI_DB_DSN=... in /etc/default/z-ui, then restart z-ui.")
 	return nil
 }
 
@@ -227,15 +173,13 @@ func copyTable(src, dst *gorm.DB, mdl any) (int, error) {
 	}
 	order := strings.Join(stmt.Schema.PrimaryFieldDBNames, ", ")
 	table := stmt.Schema.Table
-	if _, optional := mdl.(*model.NodePendingClientDelete); optional {
-		// Backups predating the outbox have no pending deletes to copy.
-		tables, err := src.Migrator().GetTables()
-		if err != nil {
-			return 0, err
-		}
-		if !slices.Contains(tables, table) {
-			return 0, nil
-		}
+	// A backup from an older panel version may lack a newer table.
+	tables, err := src.Migrator().GetTables()
+	if err != nil {
+		return 0, err
+	}
+	if !slices.Contains(tables, table) {
+		return 0, nil
 	}
 	columns := stmt.Schema.DBNames
 
@@ -352,9 +296,9 @@ func PrepareSQLiteForMigration(dbPath string) error {
 	}
 	defer sqlDB.Close()
 
-	for _, table := range []string{"users", "settings", "inbounds"} {
+	for _, table := range []string{"users", "settings", "proxies"} {
 		if !sqliteTableExists(sqlDB, table) {
-			return fmt.Errorf("not a 3x-ui panel database: required table %q is missing", table)
+			return fmt.Errorf("not a Z-UI panel database: required table %q is missing", table)
 		}
 	}
 	for _, m := range migrationModels() {

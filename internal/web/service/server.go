@@ -1,52 +1,33 @@
 package service
 
 import (
-	"archive/zip"
-	"bufio"
 	"bytes"
-	"cmp"
 	"context"
-	"crypto/sha256"
-	"crypto/x509"
-	"encoding/hex"
-	"encoding/json"
-	"encoding/pem"
 	"errors"
 	"fmt"
 	"io"
-	"maps"
-	"math"
 	"mime/multipart"
-	stdnet "net"
 	"net/http"
 	"net/netip"
 	"net/url"
 	"os"
 	"os/exec"
-	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/amneziawg"
-	"github.com/mhsanaei/3x-ui/v3/internal/amneziawgkern"
-	"github.com/mhsanaei/3x-ui/v3/internal/amneziawgnet"
-	"github.com/mhsanaei/3x-ui/v3/internal/config"
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/netsafe"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/sys"
-	"github.com/mhsanaei/3x-ui/v3/internal/xray"
+	"z-ui/internal/config"
+	"z-ui/internal/database"
+	"z-ui/internal/database/model"
+	"z-ui/internal/logger"
+	"z-ui/internal/util/common"
+	"z-ui/internal/util/sys"
+	"z-ui/internal/zenlace"
 
-	"github.com/google/uuid"
-	utls "github.com/refraction-networking/utls"
 	"github.com/shirou/gopsutil/v4/cpu"
 	"github.com/shirou/gopsutil/v4/disk"
 	"github.com/shirou/gopsutil/v4/host"
@@ -54,18 +35,11 @@ import (
 	"github.com/shirou/gopsutil/v4/mem"
 )
 
-// ProcessState represents the current state of a system process.
-type ProcessState string
-
-// Process state constants
-const (
-	Running ProcessState = "running" // Process is running normally
-	Stop    ProcessState = "stop"    // Process is stopped
-	Error   ProcessState = "error"   // Process is in error state
-)
+// panelStartedAt feeds the overview's "panel uptime" figure.
+var panelStartedAt = time.Now()
 
 // Status represents comprehensive system and application status information.
-// It includes CPU, memory, disk, network statistics, and Xray process status.
+// It includes CPU, memory, disk and network statistics.
 type Status struct {
 	NetworkInterface     *NetworkTrafficSelection `json:"networkInterface,omitempty"`
 	networkTrafficSample *networkTrafficSample    `json:"-"`
@@ -97,18 +71,6 @@ type Status struct {
 		Read  uint64 `json:"read"`
 		Write uint64 `json:"write"`
 	} `json:"diskTraffic"`
-	Xray struct {
-		State    ProcessState `json:"state"`
-		ErrorMsg string       `json:"errorMsg"`
-		Version  string       `json:"version"`
-	} `json:"xray"`
-	// AmneziaWG gates the overview's AmneziaWG log view: Configured stays true
-	// while an inbound exists but its embedded interface isn't up yet, which
-	// is exactly when that view's event lines are worth reading.
-	AmneziaWG struct {
-		Configured bool `json:"configured"`
-		Running    bool `json:"running"`
-	} `json:"amneziawg"`
 	PanelVersion string    `json:"panelVersion"`
 	PanelGuid    string    `json:"panelGuid"`
 	Uptime       uint64    `json:"uptime"`
@@ -146,14 +108,12 @@ type Release struct {
 	Prerelease      bool   `json:"prerelease"`       // Whether this is a pre-release
 }
 
-// ServerService provides business logic for server monitoring and management.
-// It handles system status collection, IP detection, and application statistics.
+// ServerService collects host status, resolves the public IP and handles
+// database backup and restore.
 type ServerService struct {
 	networkTrafficReader *networkTrafficReader
 	lxcMetrics           sys.LXCReader
 
-	xrayService        XrayService
-	inboundService     InboundService
 	settingService     SettingService
 	cachedIPv4         string
 	cachedIPv6         string
@@ -176,27 +136,10 @@ type ServerService struct {
 	lastStatusMu sync.RWMutex
 	lastStatus   *Status
 	coldStatusMu sync.Mutex
-
-	versionsCacheMu sync.Mutex
-	versionsCache   *cachedXrayVersions
-
-	fail2banMu        sync.Mutex
-	fail2banInstalled bool
-	fail2banCheckedAt time.Time
 }
-
-type cachedXrayVersions struct {
-	versions  []string
-	fetchedAt time.Time
-}
-
-// xrayVersionsCacheTTL bounds how often /getXrayVersion hits GitHub. The list
-// is purely informational (rendered in the "switch Xray version" picker) so a
-// quarter-hour staleness window is fine and saves the API budget.
-const xrayVersionsCacheTTL = 15 * time.Minute
 
 // allowedHistoryBuckets is the bucket-second whitelist for time-series
-// aggregation endpoints (server + node metrics). Restricting it prevents
+// aggregation endpoints. Restricting it prevents
 // callers from triggering arbitrary aggregation work and keeps the
 // frontend's bucket selector self-documenting.
 var allowedHistoryBuckets = map[int]bool{
@@ -213,8 +156,7 @@ var allowedHistoryBuckets = map[int]bool{
 }
 
 // IsAllowedHistoryBucket reports whether a bucket-seconds value is in the
-// whitelist used by /server/history, /server/cpuHistory, /server/xrayMetricsHistory,
-// /server/xrayObservatoryHistory, and /nodes/history.
+// whitelist used by the /server/*History routes.
 func IsAllowedHistoryBucket(bucketSeconds int) bool {
 	return allowedHistoryBuckets[bucketSeconds]
 }
@@ -242,57 +184,10 @@ func (s *ServerService) CurrentStatus() *Status {
 	return s.RefreshStatus()
 }
 
-// Fail2banStatus tells the frontend whether the per-client IP limit can
-// actually be enforced. Enforcement depends on fail2ban, so a limit set
-// without it would silently do nothing.
-type Fail2banStatus struct {
-	Enabled   bool `json:"enabled"`
-	Installed bool `json:"installed"`
-	Usable    bool `json:"usable"`
-	Windows   bool `json:"windows"`
-}
-
-const fail2banInstalledCacheTTL = 30 * time.Second
-
-func (s *ServerService) GetFail2banStatus() Fail2banStatus {
-	enabled := isFail2banEnabled()
-
-	installed := false
-	if enabled {
-		installed = s.isFail2banInstalled()
-	}
-
-	return Fail2banStatus{
-		Enabled:   enabled,
-		Installed: installed,
-		Usable:    enabled && installed,
-		Windows:   runtime.GOOS == "windows",
-	}
-}
-
-func isFail2banEnabled() bool {
-	value, ok := os.LookupEnv("XUI_ENABLE_FAIL2BAN")
-	return !ok || value == "true"
-}
-
-func (s *ServerService) isFail2banInstalled() bool {
-	s.fail2banMu.Lock()
-	defer s.fail2banMu.Unlock()
-
-	if !s.fail2banCheckedAt.IsZero() && time.Since(s.fail2banCheckedAt) < fail2banInstalledCacheTTL {
-		return s.fail2banInstalled
-	}
-
-	err := exec.CommandContext(context.Background(), "fail2ban-client", "-h").Run()
-	s.fail2banInstalled = err == nil
-	s.fail2banCheckedAt = time.Now()
-	return s.fail2banInstalled
-}
-
 // RefreshStatus collects a new system snapshot, stores it as LastStatus, and
 // appends it to the system-metrics time series. Returns the new snapshot (may
 // be nil if collection failed). Called by the background ticker; the caller is
-// responsible for any side effects (websocket broadcast, xray metrics sample).
+// responsible for any side effects (websocket broadcast).
 func (s *ServerService) RefreshStatus() *Status {
 	next := s.GetStatus(s.LastStatus())
 	if next == nil {
@@ -303,68 +198,6 @@ func (s *ServerService) RefreshStatus() *Status {
 	s.lastStatusMu.Unlock()
 	s.AppendStatusSample(time.Now(), next)
 	return next
-}
-
-// GetXrayVersionsCached wraps GetXrayVersions with a TTL cache. On fetch
-// failure we serve the last successful list (if any) so the UI doesn't go
-// blank during a GitHub API hiccup; if there's no cache at all the underlying
-// error is surfaced.
-func (s *ServerService) GetXrayVersionsCached() ([]string, error) {
-	s.versionsCacheMu.Lock()
-	cache := s.versionsCache
-	s.versionsCacheMu.Unlock()
-	if cache != nil && time.Since(cache.fetchedAt) <= xrayVersionsCacheTTL {
-		return cache.versions, nil
-	}
-	versions, err := s.GetXrayVersions()
-	if err != nil {
-		if cache != nil {
-			logger.Warning("GetXrayVersionsCached: serving stale list:", err)
-			return cache.versions, nil
-		}
-		return nil, err
-	}
-	s.versionsCacheMu.Lock()
-	s.versionsCache = &cachedXrayVersions{versions: versions, fetchedAt: time.Now()}
-	s.versionsCacheMu.Unlock()
-	return versions, nil
-}
-
-// GetDefaultLogOutboundTags scans the default Xray config for freedom and
-// blackhole outbound tags so /getXrayLogs can colour-code log lines without
-// the controller re-doing the JSON walk. Falls back to the historical
-// "direct"/"blocked" defaults when the config can't be read.
-func (s *ServerService) GetDefaultLogOutboundTags() (freedoms, blackholes []string) {
-	config, err := s.settingService.GetDefaultXrayConfig()
-	if err == nil && config != nil {
-		if cfgMap, ok := config.(map[string]any); ok {
-			if outbounds, ok := cfgMap["outbounds"].([]any); ok {
-				for _, outbound := range outbounds {
-					obMap, ok := outbound.(map[string]any)
-					if !ok {
-						continue
-					}
-					tag, _ := obMap["tag"].(string)
-					if tag == "" {
-						continue
-					}
-					switch obMap["protocol"] {
-					case "freedom":
-						freedoms = append(freedoms, tag)
-					case "blackhole":
-						blackholes = append(blackholes, tag)
-					}
-				}
-			}
-		}
-	}
-	if len(freedoms) == 0 {
-		freedoms = []string{"direct"}
-	}
-	if len(blackholes) == 0 {
-		blackholes = []string{"blocked"}
-	}
-	return freedoms, blackholes
 }
 
 // AggregateCpuHistory returns up to maxPoints averaged buckets of size bucketSeconds.
@@ -396,30 +229,6 @@ func (s *ServerService) AggregateOverviewHistory(bucketSeconds int, maxPoints in
 		out[metric] = s.AggregateSystemMetric(metric, bucketSeconds, maxPoints)
 	}
 	return out
-}
-
-type LogEntry struct {
-	DateTime    time.Time `json:"DateTime" example:"2025-01-01T12:00:00Z"`
-	FromAddress string    `json:"FromAddress" example:"192.0.2.10:54321"`
-	ToAddress   string    `json:"ToAddress" example:"example.com:443"`
-	Inbound     string    `json:"Inbound" example:"inbound-443"`
-	Outbound    string    `json:"Outbound" example:"direct"`
-	Email       string    `json:"Email" example:"alice@example.com"`
-	Event       int       `json:"Event" example:"0"`
-}
-
-type NewUUIDResponse struct {
-	UUID string `json:"uuid" example:"550e8400-e29b-41d4-a716-446655440000"`
-}
-
-type MLDSA65Response struct {
-	Seed   string `json:"seed" example:"mldsa65-seed"`
-	Verify string `json:"verify" example:"mldsa65-verify"`
-}
-
-type MLKEM768Response struct {
-	Seed   string `json:"seed" example:"mlkem768-seed"`
-	Client string `json:"client" example:"mlkem768-client"`
 }
 
 // maxPublicIPBytes caps an IP echo service's answer; a textual IPv6 address
@@ -797,32 +606,6 @@ func (s *ServerService) GetStatus(lastStatus *Status) *Status {
 	s.resolvePublicIPsInBackground()
 	status.PublicIP.IPv4, status.PublicIP.IPv6 = s.publicIPs()
 
-	// Xray status
-	if s.xrayService.IsXrayRunning() {
-		status.Xray.State = Running
-		// A core that runs but was refused the new config is a fault the
-		// operator only ever sees here and in the node list.
-		status.Xray.ErrorMsg = s.xrayService.GetHeldBackConfig()
-	} else {
-		err := s.xrayService.GetXrayErr()
-		if err != nil {
-			status.Xray.State = Error
-		} else {
-			status.Xray.State = Stop
-		}
-		status.Xray.ErrorMsg = s.xrayService.GetXrayResult()
-	}
-	status.Xray.Version = s.xrayService.GetXrayVersion()
-
-	var amneziawgCount int64
-	if err := database.GetDB().Model(model.Inbound{}).
-		Where("protocol = ? AND enable = ? AND node_id IS NULL", model.AmneziaWG, true).
-		Count(&amneziawgCount).Error; err != nil {
-		logger.Warning("count amneziawg inbounds failed:", err)
-	}
-	status.AmneziaWG.Configured = amneziawgCount > 0
-	status.AmneziaWG.Running = amneziawgnet.GetManager().HasRunning() || amneziawgkern.GetManager().HasRunning()
-
 	status.PanelVersion = config.GetPanelVersion()
 	if guid, err := s.settingService.GetPanelGuid(); err == nil {
 		status.PanelGuid = guid
@@ -837,11 +620,7 @@ func (s *ServerService) GetStatus(lastStatus *Status) *Status {
 		status.AppStats.Mem = rtm.Sys
 	}
 	status.AppStats.Threads = uint32(runtime.NumGoroutine())
-	if process := currentXrayProcess(); process != nil && process.IsRunning() {
-		status.AppStats.Uptime = process.GetUptime()
-	} else {
-		status.AppStats.Uptime = 0
-	}
+	status.AppStats.Uptime = uint64(time.Since(panelStartedAt).Seconds())
 
 	return status
 }
@@ -853,7 +632,7 @@ func (s *ServerService) AppendCpuSample(t time.Time, v float64) {
 }
 
 // AppendStatusSample writes one tick of every metric we keep — CPU, memory
-// percent, network throughput (bytes/s), online client count, and the three
+// percent, network throughput (bytes/s), and the three
 // load averages. Called by RefreshStatus on the same @2s cadence as
 // AppendCpuSample, so all series stay aligned.
 func (s *ServerService) AppendStatusSample(t time.Time, status *Status) {
@@ -880,16 +659,14 @@ func (s *ServerService) AppendStatusSample(t time.Time, status *Status) {
 	appendScopedMetric(status, "pktDown", t, float64(status.NetIO.PktDown))
 	systemMetrics.append("tcpCount", t, float64(status.TcpCount))
 	systemMetrics.append("udpCount", t, float64(status.UdpCount))
-	online := 0
-	if process := currentXrayProcess(); process != nil && process.IsRunning() {
-		online = len(process.GetOnlineClients())
-	}
-	systemMetrics.append("online", t, float64(online))
 	if len(status.Loads) >= 3 {
 		systemMetrics.append("load1", t, status.Loads[0])
 		systemMetrics.append("load5", t, status.Loads[1])
 		systemMetrics.append("load15", t, status.Loads[2])
 	}
+	linked, inGame := zenlace.Default().Counts()
+	systemMetrics.append("linked", t, float64(linked))
+	systemMetrics.append("online", t, float64(inGame))
 }
 
 func (s *ServerService) sampleCPUUtilization() (float64, error) {
@@ -953,350 +730,6 @@ func (s *ServerService) sampleCPUUtilization() (float64, error) {
 	return s.emaCPU, nil
 }
 
-const (
-	maxXrayArchiveBytes = 200 << 20
-	maxXrayBinaryBytes  = 200 << 20
-	// maxXrayDigestBytes caps the .dgst checksum sidecar read; it is a few
-	// hundred bytes in practice.
-	maxXrayDigestBytes = 64 << 10
-	// maxXrayReleasesBytes caps the GitHub release list read; a page of
-	// releases with all their assets is a few MiB.
-	maxXrayReleasesBytes = 32 << 20
-)
-
-// Tests point these at a local server that stands in for GitHub.
-var (
-	xrayReleasesURL = "https://api.github.com/repos/XTLS/Xray-core/releases"
-	xrayDownloadURL = "https://github.com/XTLS/Xray-core/releases/download"
-)
-
-func (s *ServerService) GetXrayVersions() ([]string, error) {
-	const bufferSize = 8192
-
-	req, reqErr := http.NewRequestWithContext(context.Background(), http.MethodGet, xrayReleasesURL, nil)
-	if reqErr != nil {
-		return nil, reqErr
-	}
-	resp, err := s.settingService.NewProxiedHTTPClient(10 * time.Second).Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-
-	// Check HTTP status code - GitHub API returns object instead of array on error
-	if resp.StatusCode != http.StatusOK {
-		bodyBytes, _ := io.ReadAll(io.LimitReader(resp.Body, maxXrayReleasesBytes))
-		var errorResponse struct {
-			Message string `json:"message"`
-		}
-		if json.Unmarshal(bodyBytes, &errorResponse) == nil && errorResponse.Message != "" {
-			return nil, fmt.Errorf("GitHub API error: %s", errorResponse.Message)
-		}
-		return nil, fmt.Errorf("GitHub API returned status %d: %s", resp.StatusCode, resp.Status)
-	}
-
-	buffer := bytes.NewBuffer(make([]byte, bufferSize))
-	buffer.Reset()
-	if _, err := buffer.ReadFrom(io.LimitReader(resp.Body, maxXrayReleasesBytes)); err != nil {
-		return nil, err
-	}
-
-	var releases []Release
-	if err := json.Unmarshal(buffer.Bytes(), &releases); err != nil {
-		return nil, err
-	}
-
-	var versions []string
-	for _, release := range releases {
-		tagVersion := strings.TrimPrefix(release.TagName, "v")
-		tagParts := strings.Split(tagVersion, ".")
-		if len(tagParts) != 3 {
-			continue
-		}
-
-		major, err1 := strconv.Atoi(tagParts[0])
-		minor, err2 := strconv.Atoi(tagParts[1])
-		patch, err3 := strconv.Atoi(tagParts[2])
-		if err1 != nil || err2 != nil || err3 != nil {
-			continue
-		}
-
-		if major > 26 || (major == 26 && minor > 6) || (major == 26 && minor == 6 && patch >= 27) {
-			versions = append(versions, release.TagName)
-		}
-	}
-	return versions, nil
-}
-
-func (s *ServerService) StopXrayService() error {
-	return s.stopXrayService(XrayOriginManual)
-}
-
-func (s *ServerService) stopXrayService(origin XrayOrigin) error {
-	err := s.xrayService.StopXrayFrom(origin)
-	if err != nil {
-		logger.Error("stop xray failed:", err)
-		return err
-	}
-	return nil
-}
-
-func (s *ServerService) RestartXrayService() error {
-	return s.restartXrayService(XrayOriginManual)
-}
-
-func (s *ServerService) restartXrayService(origin XrayOrigin) error {
-	err := s.xrayService.RestartXrayFrom(true, origin)
-	if err != nil {
-		logger.Error("start xray failed:", err)
-		return err
-	}
-	return nil
-}
-
-func (s *ServerService) downloadXRay(version string) (string, error) {
-	osName := runtime.GOOS
-	arch := runtime.GOARCH
-
-	switch osName {
-	case "darwin":
-		osName = "macos"
-	case "windows":
-		osName = "windows"
-	}
-
-	switch arch {
-	case "amd64":
-		arch = "64"
-	case "arm64":
-		arch = "arm64-v8a"
-	case "armv7":
-		arch = "arm32-v7a"
-	case "armv6":
-		arch = "arm32-v6"
-	case "armv5":
-		arch = "arm32-v5"
-	case "386":
-		arch = "32"
-	case "s390x":
-		arch = "s390x"
-	}
-
-	fileName := fmt.Sprintf("Xray-%s-%s.zip", osName, arch)
-	url := fmt.Sprintf("%s/%s/%s", xrayDownloadURL, version, fileName)
-	client := s.settingService.NewProxiedHTTPClient(60 * time.Second)
-	req, reqErr := http.NewRequestWithContext(context.Background(), http.MethodGet, url, nil)
-	if reqErr != nil {
-		return "", reqErr
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("download xray: unexpected HTTP %d", resp.StatusCode)
-	}
-	if resp.ContentLength > maxXrayArchiveBytes {
-		return "", fmt.Errorf("download xray: archive exceeds %d bytes", maxXrayArchiveBytes)
-	}
-
-	file, err := os.CreateTemp("", "xray-*.zip")
-	if err != nil {
-		return "", err
-	}
-	path := file.Name()
-	ok := false
-	defer func() {
-		_ = file.Close()
-		if !ok {
-			_ = os.Remove(path)
-		}
-	}()
-
-	n, err := io.Copy(file, io.LimitReader(resp.Body, maxXrayArchiveBytes+1))
-	if err != nil {
-		return "", err
-	}
-	if n > maxXrayArchiveBytes {
-		return "", fmt.Errorf("download xray: archive exceeds %d bytes", maxXrayArchiveBytes)
-	}
-
-	// Verify the archive against the SHA2-256 published in the release's .dgst
-	// sidecar before installing it. TLS protects the transport, not the artifact;
-	// a corrupted or tampered asset must not be installed and run as xray.
-	want, err := s.fetchXrayDigestSHA256(client, url+".dgst")
-	if err != nil {
-		return "", err
-	}
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
-		return "", err
-	}
-	hasher := sha256.New()
-	if _, err := io.Copy(hasher, file); err != nil {
-		return "", err
-	}
-	if got := hex.EncodeToString(hasher.Sum(nil)); !strings.EqualFold(got, want) {
-		// User-facing warning: the archive's SHA-256 does not match the official
-		// release checksum, so the download is corrupted or has been tampered
-		// with. Abort the install so a bad binary is never run, and tell the user
-		// to retry/re-download rather than proceed with a mismatched image.
-		return "", fmt.Errorf("Xray update aborted: the downloaded archive does not match the official SHA-256 checksum, so the image is corrupted or differs from the official release. Please exit and re-download the official image, then try again (expected %s, got %s)", want, got)
-	}
-
-	ok = true
-	return path, nil
-}
-
-// fetchXrayDigestSHA256 downloads the .dgst sidecar XTLS publishes next to each
-// release asset and returns the SHA2-256 hex digest it lists.
-func (s *ServerService) fetchXrayDigestSHA256(client *http.Client, dgstURL string) (string, error) {
-	req, reqErr := http.NewRequestWithContext(context.Background(), http.MethodGet, dgstURL, nil)
-	if reqErr != nil {
-		return "", fmt.Errorf("download xray checksum: %w", reqErr)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("download xray checksum: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("download xray checksum: unexpected HTTP %d", resp.StatusCode)
-	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxXrayDigestBytes))
-	if err != nil {
-		return "", fmt.Errorf("download xray checksum: %w", err)
-	}
-	return parseXrayDigestSHA256(raw)
-}
-
-// parseXrayDigestSHA256 extracts the lowercase SHA2-256 hex from an XTLS .dgst
-// file, whose lines are "ALGO= <hex>" (the relevant one being "SHA2-256= ...").
-func parseXrayDigestSHA256(dgst []byte) (string, error) {
-	for line := range strings.SplitSeq(string(dgst), "\n") {
-		rest, ok := strings.CutPrefix(strings.TrimSpace(line), "SHA2-256=")
-		if !ok {
-			continue
-		}
-		h := strings.ToLower(strings.TrimSpace(rest))
-		if len(h) != 64 {
-			return "", fmt.Errorf("xray checksum: malformed SHA2-256 entry in digest")
-		}
-		return h, nil
-	}
-	return "", fmt.Errorf("xray checksum: no SHA2-256 entry in digest")
-}
-
-func (s *ServerService) UpdateXray(version string) error {
-	versions, err := s.GetXrayVersions()
-	if err != nil {
-		return err
-	}
-	if !slices.Contains(versions, version) {
-		return fmt.Errorf("xray version %q is not in the fetched release list", version)
-	}
-
-	// Keep the running core up until the swap. The download may need its panel egress
-	// bridge, and if the candidate fails the config check, clients stay on the old core.
-	zipFileName, err := s.downloadXRay(version)
-	if err != nil {
-		return err
-	}
-	defer os.Remove(zipFileName)
-
-	zipFile, err := os.Open(zipFileName)
-	if err != nil {
-		return err
-	}
-	defer zipFile.Close()
-
-	stat, err := zipFile.Stat()
-	if err != nil {
-		return err
-	}
-	reader, err := zip.NewReader(zipFile, stat.Size())
-	if err != nil {
-		return err
-	}
-
-	// Stage next to the target so the swap is an atomic rename on one filesystem, and
-	// keep the target's extension so Windows will run the staged file for the check.
-	stageZipFile := func(zipName string, fileName string) (string, error) {
-		zipFile, err := reader.Open(zipName)
-		if err != nil {
-			return "", err
-		}
-		defer zipFile.Close()
-		if err := os.MkdirAll(filepath.Dir(fileName), 0o755); err != nil {
-			return "", err
-		}
-		tmpFile, err := os.CreateTemp(filepath.Dir(fileName), ".xray-*"+filepath.Ext(fileName))
-		if err != nil {
-			return "", err
-		}
-		tmpPath := tmpFile.Name()
-		ok := false
-		defer func() {
-			_ = tmpFile.Close()
-			if !ok {
-				_ = os.Remove(tmpPath)
-			}
-		}()
-		n, err := io.Copy(tmpFile, io.LimitReader(zipFile, maxXrayBinaryBytes+1))
-		if err != nil {
-			return "", err
-		}
-		if n > maxXrayBinaryBytes {
-			return "", fmt.Errorf("xray binary exceeds %d bytes", maxXrayBinaryBytes)
-		}
-		if err := tmpFile.Chmod(0o755); err != nil {
-			return "", err
-		}
-		if err := tmpFile.Close(); err != nil {
-			return "", err
-		}
-		ok = true
-		return tmpPath, nil
-	}
-
-	zipName, target := "xray", xray.GetBinaryPath()
-	if runtime.GOOS == "windows" {
-		zipName, target = "xray.exe", filepath.Join(config.GetBinFolderPath(), "xray-windows-amd64.exe")
-	}
-	staged, err := stageZipFile(zipName, target)
-	if err != nil {
-		return err
-	}
-	defer os.Remove(staged)
-
-	xrayConfig, err := s.xrayService.GetXrayConfig()
-	if err != nil {
-		return err
-	}
-	if err := xray.CheckConfig(staged, xrayConfig); err != nil {
-		return fmt.Errorf("xray %s failed the config check and was not installed: %w", version, err)
-	}
-
-	if runtime.GOOS == "windows" {
-		// Windows cannot replace a running executable.
-		if err := s.stopXrayService(XrayOriginBinaryUpdate); err != nil {
-			logger.Warning("failed to stop xray before update:", err)
-		}
-		_ = os.Remove(target)
-	}
-	if err := os.Rename(staged, target); err != nil {
-		return err
-	}
-
-	if err := s.xrayService.RestartXrayFrom(true, XrayOriginBinaryUpdate); err != nil {
-		logger.Error("start xray failed:", err)
-		return fmt.Errorf("xray %s is installed, but the restart failed: %w", version, err)
-	}
-
-	return nil
-}
-
-// syslogTimeout keeps a stalled journalctl from hanging the Syslog request (#6629).
 var syslogTimeout = 15 * time.Second
 
 func (s *ServerService) GetLogs(count string, level string, syslog string) []string {
@@ -1333,7 +766,7 @@ func (s *ServerService) GetLogs(count string, level string, syslog string) []str
 		// Use hardcoded command with validated parameters
 		ctx, cancel := context.WithTimeout(context.Background(), syslogTimeout)
 		defer cancel()
-		cmd := exec.CommandContext(ctx, "journalctl", "-u", "x-ui", "--no-pager", "-n", strconv.Itoa(countInt), "-p", level)
+		cmd := exec.CommandContext(ctx, "journalctl", "-u", "z-ui", "--no-pager", "-n", strconv.Itoa(countInt), "-p", level)
 		var out bytes.Buffer
 		cmd.Stdout = &out
 		err = cmd.Run()
@@ -1341,7 +774,7 @@ func (s *ServerService) GetLogs(count string, level string, syslog string) []str
 			return []string{"journalctl did not answer in time. Try a smaller line count or a less strict level."}
 		}
 		if err != nil {
-			return []string{"Failed to run journalctl command! Make sure systemd is available and x-ui service is registered."}
+			return []string{"Failed to run journalctl command! Make sure systemd is available and z-ui service is registered."}
 		}
 		lines = strings.Split(out.String(), "\n")
 	} else {
@@ -1349,353 +782,6 @@ func (s *ServerService) GetLogs(count string, level string, syslog string) []str
 	}
 
 	return lines
-}
-
-// parseAccessLogFields extracts the structured fields from one Xray access-log
-// line. Lines are attacker-influenced (a client's requested destination lands in
-// the log verbatim) and may be truncated, so every positional lookup is length
-// guarded: a malformed line yields a partial entry rather than panicking.
-func parseAccessLogFields(line string) LogEntry {
-	var entry LogEntry
-	parts := strings.Fields(line)
-
-	for i, part := range parts {
-
-		if i == 0 && len(parts) > 1 {
-			dateTime, err := time.ParseInLocation("2006/01/02 15:04:05.999999", parts[0]+" "+parts[1], time.Local)
-			if err != nil {
-				continue
-			}
-			entry.DateTime = dateTime.UTC()
-		}
-
-		if part == "from" && i+1 < len(parts) {
-			entry.FromAddress = strings.TrimLeft(parts[i+1], "/")
-		} else if part == "accepted" && i+1 < len(parts) {
-			entry.ToAddress = strings.TrimLeft(parts[i+1], "/")
-		} else if strings.HasPrefix(part, "[") {
-			entry.Inbound = part[1:]
-		} else if strings.HasSuffix(part, "]") {
-			entry.Outbound = part[:len(part)-1]
-		} else if part == "email:" && i+1 < len(parts) {
-			entry.Email = parts[i+1]
-		}
-	}
-
-	return entry
-}
-
-// PeerActivity is one peer's live embedded-Device-reported state, the
-// counterpart of an Xray access-log entry: a tunnel logs no requests, only
-// handshakes and bytes.
-type PeerActivity struct {
-	Interface  string `json:"interface" example:"awg1"`
-	Tag        string `json:"tag" example:"inbound-51820"`
-	InboundId  int    `json:"inboundId" example:"1"`
-	Email      string `json:"email" example:"peer@example.com"`
-	Endpoint   string `json:"endpoint" example:"203.0.113.9:51820"`
-	AllowedIPs string `json:"allowedIPs" example:"10.8.1.2/32"`
-	// Handshake is unix milliseconds, 0 when the peer has never connected.
-	Handshake int64 `json:"handshake" example:"1735732800000"`
-	Up        int64 `json:"up" example:"1048576"`
-	Down      int64 `json:"down" example:"4194304"`
-	Online    bool  `json:"online" example:"true"`
-}
-
-// amneziawgOnlineWindow mirrors the standard WireGuard convention (and this
-// fork's own prior kernel-module behavior): a handshake this recent counts
-// as online.
-const amneziawgOnlineWindow = 180 * time.Second
-
-// AmneziaWGLogs is what the overview's AmneziaWG log view renders: the live
-// per-peer activity of every running embedded interface, plus the panel's
-// own recent AmneziaWG lifecycle log lines that explain a peer being absent
-// from Peers at all.
-type AmneziaWGLogs struct {
-	Peers   []PeerActivity `json:"peers"`
-	Events  []string       `json:"events" example:"[\"2025/01/01 12:00:00 amneziawg: started interface awg1 for inbound 1\"]"`
-	Running bool           `json:"running" example:"true"`
-}
-
-// amneziawgEventMarker selects the panel's own AmneziaWG log lines: every
-// logger call in internal/amneziawg, internal/amneziawgnet and their jobs
-// prefixes its message with it.
-const amneziawgEventMarker = "amneziawg"
-
-// amneziawgLogActivity gathers live PeerActivity rows across every enabled,
-// non-node-hosted AmneziaWG inbound, newest handshake first. An inbound
-// amneziawgnet has no running Device for yet (not reconciled, disabled,
-// errored) contributes no rows -- not reported as an error, since the
-// caller (GetAmneziaWGLogs) already has a device-agnostic Running flag from
-// amneziawgnet.GetManager().HasRunning() for that.
-// clampUint64ToInt64 saturates at math.MaxInt64 instead of wrapping negative,
-// for a live uint64 byte counter (amneziawgnet's own UAPI-dump snapshot, not
-// a DB-accumulated total) going into an int64 API field -- unreachable in
-// practice at real traffic volumes, but a silent negative value would be
-// worse than a saturated one if it were ever hit.
-func clampUint64ToInt64(v uint64) int64 {
-	if v > math.MaxInt64 {
-		return math.MaxInt64
-	}
-	return int64(v)
-}
-
-func amneziawgLogActivity() []PeerActivity {
-	var inbounds []*model.Inbound
-	if err := database.GetDB().
-		Where("protocol = ? AND enable = ? AND node_id IS NULL", model.AmneziaWG, true).
-		Find(&inbounds).Error; err != nil {
-		logger.Warning("amneziawg logs: list inbounds failed:", err)
-		return nil
-	}
-
-	now := time.Now()
-	var out []PeerActivity
-	for _, inbound := range inbounds {
-		inst, ok := amneziawg.InstanceFromInbound(inbound)
-		if !ok {
-			continue
-		}
-		diag := amneziawgnet.Diagnose(inbound.Id, inst.Peers)
-		if !diag.Running {
-			continue
-		}
-		for _, cd := range diag.Clients {
-			var handshakeMs int64
-			online := false
-			if !cd.LastHandshake.IsZero() {
-				handshakeMs = cd.LastHandshake.UnixMilli()
-				online = now.Sub(cd.LastHandshake) < amneziawgOnlineWindow
-			}
-			out = append(out, PeerActivity{
-				Interface:  inst.InterfaceName,
-				Tag:        inbound.Tag,
-				InboundId:  inbound.Id,
-				Email:      cd.Email,
-				Endpoint:   cd.Endpoint,
-				AllowedIPs: cd.AllowedIPs,
-				Handshake:  handshakeMs,
-				Up:         clampUint64ToInt64(cd.RxBytes),
-				Down:       clampUint64ToInt64(cd.TxBytes),
-				Online:     online,
-			})
-		}
-	}
-	slices.SortFunc(out, func(a, b PeerActivity) int {
-		if a.Handshake != b.Handshake {
-			return cmp.Compare(b.Handshake, a.Handshake)
-		}
-		return strings.Compare(a.Email, b.Email)
-	})
-	return out
-}
-
-// GetAmneziaWGLogs returns at most count peer rows and count event lines,
-// optionally narrowed to rows whose text contains filter (case-insensitive),
-// mirroring GetXrayLogs' own count+filter contract.
-func (s *ServerService) GetAmneziaWGLogs(count string, filter string) *AmneziaWGLogs {
-	limit, err := strconv.Atoi(count)
-	if err != nil || limit < 1 || limit > 10000 {
-		limit = 100
-	}
-	needle := strings.ToLower(strings.TrimSpace(filter))
-
-	logs := &AmneziaWGLogs{Peers: []PeerActivity{}, Events: []string{}, Running: amneziawgnet.GetManager().HasRunning()}
-
-	for _, peer := range amneziawgLogActivity() {
-		if len(logs.Peers) >= limit {
-			break
-		}
-		if needle != "" && !strings.Contains(strings.ToLower(peer.Email+" "+peer.Tag+" "+peer.Interface+" "+peer.Endpoint+" "+peer.AllowedIPs), needle) {
-			continue
-		}
-		logs.Peers = append(logs.Peers, peer)
-	}
-
-	for _, line := range logger.GetLogs(10000, "debug") {
-		if len(logs.Events) >= limit {
-			break
-		}
-		if !strings.Contains(strings.ToLower(line), amneziawgEventMarker) {
-			continue
-		}
-		if needle != "" && !strings.Contains(strings.ToLower(line), needle) {
-			continue
-		}
-		logs.Events = append(logs.Events, line)
-	}
-	return logs
-}
-
-// Xray's HTTP inbound logs the requested URL whole, so an access-log line has
-// no length bound; GetXrayLogs keeps this much of a line's start and of its end.
-const (
-	maxAccessLogLineBytes = 64 << 10
-	accessLogLineEndBytes = 1 << 10
-)
-
-// readAccessLogLine returns the next line of r. A line longer than r's buffer
-// loses its middle and keeps its end (route, email) instead of failing the read.
-func readAccessLogLine(r *bufio.Reader) (string, error) {
-	chunk, more, err := r.ReadLine()
-	if err != nil {
-		return "", err
-	}
-	line := string(chunk)
-
-	var end []byte
-	for more {
-		chunk, more, err = r.ReadLine()
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return "", err
-		}
-		end = append(end, chunk...)
-		end = end[max(0, len(end)-accessLogLineEndBytes):]
-	}
-	return line + string(end), nil
-}
-
-func (s *ServerService) GetXrayLogs(
-	count string,
-	filter string,
-	showDirect string,
-	showBlocked string,
-	showProxy string,
-	freedoms []string,
-	blackholes []string,
-) []LogEntry {
-	const (
-		Direct = iota
-		Blocked
-		Proxied
-	)
-
-	countInt, err := strconv.Atoi(count)
-	if err != nil || countInt < 1 || countInt > 10000 {
-		countInt = 100
-	}
-	var entries []LogEntry
-
-	pathToAccessLog, err := xray.GetAccessLogPath()
-	if err != nil {
-		return nil
-	}
-
-	file, err := os.Open(pathToAccessLog)
-	if err != nil {
-		return nil
-	}
-	defer file.Close()
-
-	reader := bufio.NewReaderSize(file, maxAccessLogLineBytes)
-
-	for {
-		line, err := readAccessLogLine(reader)
-		if errors.Is(err, io.EOF) {
-			break
-		}
-		if err != nil {
-			return nil
-		}
-		line = strings.TrimSpace(line)
-
-		if line == "" || strings.Contains(line, "api -> api") {
-			// skipping empty lines and api calls
-			continue
-		}
-
-		if filter != "" && !strings.Contains(line, filter) {
-			// applying filter if it's not empty
-			continue
-		}
-
-		entry := parseAccessLogFields(line)
-
-		if logEntryContains(line, freedoms) {
-			if showDirect == "false" {
-				continue
-			}
-			entry.Event = Direct
-		} else if logEntryContains(line, blackholes) {
-			if showBlocked == "false" {
-				continue
-			}
-			entry.Event = Blocked
-		} else {
-			if showProxy == "false" {
-				continue
-			}
-			entry.Event = Proxied
-		}
-
-		// Anyone reaching an inbound port adds lines here, so only the newest
-		// countInt entries are kept while reading, not one per line of the file.
-		entries = append(entries, entry)
-		if len(entries) > countInt {
-			entries = entries[1:]
-		}
-	}
-
-	return entries
-}
-
-// isVirtualInterface returns true for loopback and virtual/tunnel interfaces
-// that should be excluded from network traffic statistics.
-func isVirtualInterface(name string) bool {
-	// Exact matches
-	if name == "lo" || name == "lo0" {
-		return true
-	}
-	// Prefix matches for virtual/tunnel interfaces
-	virtualPrefixes := []string{
-		"loopback",
-		"docker",
-		"br-",
-		"veth",
-		"virbr",
-		"tun",
-		"tap",
-		"wg",
-		"tailscale",
-		"zt",
-	}
-	for _, prefix := range virtualPrefixes {
-		if strings.HasPrefix(name, prefix) {
-			return true
-		}
-	}
-	return false
-}
-
-func logEntryContains(line string, suffixes []string) bool {
-	for _, sfx := range suffixes {
-		if strings.Contains(line, sfx+"]") {
-			return true
-		}
-	}
-	return false
-}
-
-func (s *ServerService) GetConfigJson() (any, error) {
-	config, err := s.xrayService.GetXrayConfig()
-	if err != nil {
-		return nil, err
-	}
-	contents, err := json.MarshalIndent(config, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-
-	var jsonData any
-	err = json.Unmarshal(contents, &jsonData)
-	if err != nil {
-		return nil, err
-	}
-
-	return jsonData, nil
 }
 
 func (s *ServerService) GetDb() ([]byte, error) {
@@ -1711,7 +797,7 @@ func (s *ServerService) GetDb() ([]byte, error) {
 }
 
 func (s *ServerService) backupSQLite() (string, func(), error) {
-	backupDir, err := os.MkdirTemp(filepath.Dir(config.GetDBPath()), ".x-ui-backup-")
+	backupDir, err := os.MkdirTemp(filepath.Dir(config.GetDBPath()), ".z-ui-backup-")
 	if err != nil {
 		return "", nil, err
 	}
@@ -1733,7 +819,7 @@ func (s *ServerService) backupSQLite() (string, func(), error) {
 // is named after whatever address the user reached the panel with, no Listen
 // Domain needed. The Telegram bot has no request and passes "", falling back to
 // the configured Listen Domain (webDomain) and then the public IP. The extension
-// is .dump on PostgreSQL and .db on SQLite; the base falls back to "x-ui" when
+// is .dump on PostgreSQL and .db on SQLite; the base falls back to "z-ui" when
 // no address is known.
 func (s *ServerService) BackupFilename(requestHost string) string {
 	ext := ".db"
@@ -1755,7 +841,7 @@ func backupDateSuffix(now time.Time) string {
 // (webDomain) and then the resolved public IP (IPv4 before IPv6), reduced to safe
 // filename characters. The public IP is resolved directly rather than read from
 // LastStatus so callers whose ServerService never runs the status ticker —
-// notably the Telegram bot — still get a real address instead of the "x-ui"
+// notably the Telegram bot — still get a real address instead of the "z-ui"
 // fallback.
 func (s *ServerService) backupHost(requestHost string) string {
 	host := extractHostname(strings.TrimSpace(requestHost))
@@ -1779,7 +865,7 @@ func (s *ServerService) backupHost(requestHost string) string {
 // sanitizeBackupHost reduces a host to characters safe in a download filename
 // (the getDb handler enforces ^[a-zA-Z0-9_\-.]+$). IPv6 brackets are stripped
 // and any other character — such as the colons in an IPv6 address — becomes a
-// hyphen. Returns "x-ui" when nothing usable remains.
+// hyphen. Returns "z-ui" when nothing usable remains.
 func sanitizeBackupHost(host string) string {
 	host = strings.Trim(host, "[]")
 	var b strings.Builder
@@ -1793,7 +879,7 @@ func sanitizeBackupHost(host string) string {
 	}
 	out := strings.Trim(b.String(), ".-")
 	if out == "" {
-		return "x-ui"
+		return "z-ui"
 	}
 	return out
 }
@@ -1804,7 +890,7 @@ func sanitizeBackupHost(host string) string {
 // then seed a panel running on the other backend.
 func (s *ServerService) GetMigration() ([]byte, string, error) {
 	if database.IsPostgres() {
-		tmp, err := os.CreateTemp("", "x-ui-migration-*.db")
+		tmp, err := os.CreateTemp("", "z-ui-migration-*.db")
 		if err != nil {
 			return nil, "", err
 		}
@@ -1819,7 +905,7 @@ func (s *ServerService) GetMigration() ([]byte, string, error) {
 		if err != nil {
 			return nil, "", err
 		}
-		return data, "x-ui.db", nil
+		return data, "z-ui.db", nil
 	}
 
 	backupPath, cleanup, err := s.backupSQLite()
@@ -1831,21 +917,18 @@ func (s *ServerService) GetMigration() ([]byte, string, error) {
 	if err != nil {
 		return nil, "", err
 	}
-	return data, "x-ui.dump", nil
+	return data, "z-ui.dump", nil
 }
 
 // hostBoundSettingKeys are the settings that describe *this* machine rather
-// than the configuration being carried: where the panel and the subscription
-// service listen, the certificates they present, and the identity this panel
-// uses towards its nodes. An import that overwrites them leaves the
-// destination unreachable on its own address, or impersonating the source.
+// than the configuration being carried: where the panel listens, the certificate
+// it presents and the URL proxies dial. Overwriting them strands the panel.
+
 var hostBoundSettingKeys = []string{
 	"webListen", "webDomain", "webPort", "webCertFile", "webKeyFile", "webBasePath",
-	"subListen", "subDomain", "subPort", "subCertFile", "subKeyFile", "subURI", "subJsonURI",
+	"zenlacePublicUrl", "zenlacePinCert",
 	"secret", "panelGuid",
 	"networkTrafficMode", "networkTrafficInterface",
-	"nodeMtlsCaCertPem", "nodeMtlsCaKeyPem", "nodeMtlsClientCertPem",
-	"nodeMtlsClientKeyPem", "nodeMtlsClientCertSha256", "nodeMtlsClientCAPem",
 }
 
 // hostBoundSnapshot records this machine's values, and just as importantly
@@ -1891,11 +974,6 @@ func restoreHostBoundSettings(snap hostBoundSnapshot) {
 	settingSvc := &SettingService{}
 	for _, key := range hostBoundSettingKeys {
 		if _, had := snap.present[key]; !had {
-			// Absent because it is minted on demand, not because a default applied:
-			// the imported copy is the only one that exists, so keep it (#6227).
-			if lazilyMintedSettingKeys[key] {
-				continue
-			}
 			if err := db.Where("key = ?", key).Delete(&model.Setting{}).Error; err != nil {
 				logger.Warningf("Import: could not drop imported setting %q: %v", key, err)
 			}
@@ -1907,16 +985,6 @@ func restoreHostBoundSettings(snap hostBoundSnapshot) {
 			logger.Warningf("Import: could not restore setting %q for this machine: %v", key, err)
 		}
 	}
-}
-
-// Minted on demand, so a fresh install has no row: dropping the imported copy
-// would destroy the only one that exists, CA private key included.
-var lazilyMintedSettingKeys = map[string]bool{
-	"nodeMtlsCaCertPem":     true,
-	"nodeMtlsCaKeyPem":      true,
-	"nodeMtlsClientCertPem": true,
-	"nodeMtlsClientKeyPem":  true,
-	"nodeMtlsClientCAPem":   true,
 }
 
 func (s *ServerService) ImportDB(file multipart.File, keepHostSettings bool) error {
@@ -1965,29 +1033,13 @@ func (s *ServerService) ImportDB(file multipart.File, keepHostSettings bool) err
 	if keepHostSettings {
 		keptSettings = captureHostBoundSettings()
 	}
-	if err = checkSQLiteRestoreListeners(tempPath, keptSettings); err != nil {
-		return err
-	}
-
-	xrayStopped := true
-	defer func() {
-		if xrayStopped {
-			if errR := s.restartXrayService(XrayOriginDatabaseRestore); errR != nil {
-				logger.Warningf("Failed to restart Xray after DB import error: %v", errR)
-			}
-		}
-	}()
-	if errStop := s.stopXrayService(XrayOriginDatabaseRestore); errStop != nil {
-		logger.Warningf("Failed to stop Xray before DB import: %v", errStop)
-	}
 
 	if errClose := database.CloseDB(); errClose != nil {
 		logger.Warningf("Failed to close existing DB before replacement: %v", errClose)
 	}
 
-	// Registered after the xray-restart defer so it runs first (LIFO): every
-	// error return below leaves a database file at the configured path, and the
-	// restart needs an open pool to build the xray config from it.
+	// Every error return below leaves a database file at the configured path;
+	// reopen it so the panel keeps serving.
 	dbReopened := false
 	defer func() {
 		if dbReopened {
@@ -2037,13 +1089,6 @@ func (s *ServerService) ImportDB(file multipart.File, keepHostSettings bool) err
 	dbReopened = true
 
 	restoreHostBoundSettings(keptSettings)
-
-	s.inboundService.MigrateDB()
-
-	xrayStopped = false
-	if err = s.restartXrayService(XrayOriginDatabaseRestore); err != nil {
-		return common.NewErrorf("Imported DB but failed to start Xray: %v; the previous database was kept at %s", err, fallbackPath)
-	}
 
 	if _, err := os.Stat(fallbackPath); err == nil {
 		if rerr := os.Remove(fallbackPath); rerr != nil {
@@ -2130,7 +1175,7 @@ var pgArchiveVersionIntroducedIn = map[string]int{
 }
 
 // checkPgRestoreCanRead probes the dump with pg_restore --list (reads only the
-// TOC, no database connection) so an unreadable file fails before Xray is stopped.
+// TOC, no database connection) so an unreadable file fails before the database is touched.
 func checkPgRestoreCanRead(bin, dumpPath string) error {
 	cmd := exec.CommandContext(context.Background(), bin, "--list", dumpPath)
 	cmd.Stdout = io.Discard
@@ -2151,7 +1196,7 @@ func pgRestoreReadFailureError(probeOutput, localVersion string) error {
 		localVersion = "unknown"
 	}
 	if major, known := pgArchiveVersionIntroducedIn[m[1]]; known {
-		return common.NewErrorf("This backup was created by pg_dump from PostgreSQL %d or newer, but the server's pg_restore is version %s and cannot read it; run 'x-ui pgclient %d' on the server (or upgrade the postgresql-client package to version %d or newer), then retry the import", major, localVersion, major, major)
+		return common.NewErrorf("This backup was created by pg_dump from PostgreSQL %d or newer, but the server's pg_restore is version %s and cannot read it; run 'z-ui pgclient %d' on the server (or upgrade the postgresql-client package to version %d or newer), then retry the import", major, localVersion, major, major)
 	}
 	return common.NewErrorf("This backup was created by a newer pg_dump than the server's pg_restore (version %s) can read; upgrade the postgresql-client package and retry the import", localVersion)
 }
@@ -2230,7 +1275,7 @@ func (s *ServerService) restorePostgresDump(file multipart.File, keepHostSetting
 		return common.NewErrorf("invalid PostgreSQL DSN: %v", err)
 	}
 
-	tempFile, err := os.CreateTemp("", "x-ui-pg-restore-*.dump")
+	tempFile, err := os.CreateTemp("", "z-ui-pg-restore-*.dump")
 	if err != nil {
 		return common.NewErrorf("Error creating temporary dump file: %v", err)
 	}
@@ -2252,21 +1297,6 @@ func (s *ServerService) restorePostgresDump(file multipart.File, keepHostSetting
 	if keepHostSettings {
 		keptSettings = captureHostBoundSettings()
 	}
-	if err := checkPgDumpRestoreListeners(bin, tempPath, keptSettings); err != nil {
-		return err
-	}
-
-	xrayStopped := true
-	defer func() {
-		if xrayStopped {
-			if errR := s.restartXrayService(XrayOriginDatabaseRestore); errR != nil {
-				logger.Warningf("Failed to restart Xray after DB restore error: %v", errR)
-			}
-		}
-	}()
-	if errStop := s.stopXrayService(XrayOriginDatabaseRestore); errStop != nil {
-		logger.Warningf("Failed to stop Xray before DB restore: %v", errStop)
-	}
 
 	if errClose := database.CloseDB(); errClose != nil {
 		logger.Warningf("Failed to close existing DB before restore: %v", errClose)
@@ -2286,21 +1316,15 @@ func (s *ServerService) restorePostgresDump(file multipart.File, keepHostSetting
 	}
 	restoreHostBoundSettings(keptSettings)
 
-	s.inboundService.MigrateDB()
-
 	if runErr != nil {
 		return common.NewErrorf("pg_restore failed (database left unchanged): %v: %s", runErr, strings.TrimSpace(stderr.String()))
 	}
 
-	xrayStopped = false
-	if err := s.restartXrayService(XrayOriginDatabaseRestore); err != nil {
-		return common.NewErrorf("Restored DB but failed to start Xray: %v", err)
-	}
 	return nil
 }
 
 func (s *ServerService) migrateSQLiteIntoPostgres(file multipart.File, isSQLDump, keepHostSettings bool) error {
-	tempDir, err := os.MkdirTemp("", "x-ui-pg-migrate-*")
+	tempDir, err := os.MkdirTemp("", "z-ui-pg-migrate-*")
 	if err != nil {
 		return common.NewErrorf("Error creating temporary folder: %v", err)
 	}
@@ -2332,21 +1356,6 @@ func (s *ServerService) migrateSQLiteIntoPostgres(file multipart.File, isSQLDump
 	if keepHostSettings {
 		keptSettings = captureHostBoundSettings()
 	}
-	if err := checkSQLiteRestoreListeners(dbPath, keptSettings); err != nil {
-		return err
-	}
-
-	xrayStopped := true
-	defer func() {
-		if xrayStopped {
-			if errR := s.restartXrayService(XrayOriginDatabaseRestore); errR != nil {
-				logger.Warningf("Failed to restart Xray after DB restore error: %v", errR)
-			}
-		}
-	}()
-	if errStop := s.stopXrayService(XrayOriginDatabaseRestore); errStop != nil {
-		logger.Warningf("Failed to stop Xray before DB restore: %v", errStop)
-	}
 
 	if errClose := database.CloseDB(); errClose != nil {
 		logger.Warningf("Failed to close existing DB before restore: %v", errClose)
@@ -2360,16 +1369,11 @@ func (s *ServerService) migrateSQLiteIntoPostgres(file multipart.File, isSQLDump
 	if migrateErr == nil {
 		restoreHostBoundSettings(keptSettings)
 	}
-	s.inboundService.MigrateDB()
 
 	if migrateErr != nil {
 		return common.NewErrorf("Importing the SQLite data into PostgreSQL failed: %v; the import runs in a single transaction, so the database was left unchanged", migrateErr)
 	}
 
-	xrayStopped = false
-	if err := s.restartXrayService(XrayOriginDatabaseRestore); err != nil {
-		return common.NewErrorf("Restored DB but failed to start Xray: %v", err)
-	}
 	return nil
 }
 
@@ -2403,726 +1407,16 @@ func stageSQLiteUpload(file multipart.File, kind int, tempPath string) error {
 	return nil
 }
 
-// IsValidGeofileName validates that the filename is safe for geofile operations.
-// It checks for path traversal attempts and ensures the filename contains only safe characters.
-func (s *ServerService) IsValidGeofileName(filename string) bool {
-	if filename == "" {
-		return false
+// isVirtualInterface reports loopback and virtual/tunnel interfaces, which are
+// left out of the traffic statistics.
+func isVirtualInterface(name string) bool {
+	if name == "lo" || name == "lo0" {
+		return true
 	}
-
-	// Check for path traversal attempts
-	if strings.Contains(filename, "..") {
-		return false
-	}
-
-	// Check for path separators (both forward and backward slash)
-	if strings.ContainsAny(filename, `/\`) {
-		return false
-	}
-
-	// Check for absolute path indicators
-	if filepath.IsAbs(filename) {
-		return false
-	}
-
-	// Additional security: only allow alphanumeric, dots, underscores, and hyphens
-	// This is stricter than the general filename regex
-	validGeofilePattern := `^[a-zA-Z0-9._-]+\.dat$`
-	matched, _ := regexp.MatchString(validGeofilePattern, filename)
-	return matched
-}
-
-// Repo is the upstream release base and Asset the name it publishes under; all
-// three publish "geoip.dat", so only FileName tells the local copies apart.
-type geofileEntry struct {
-	Repo     string
-	Asset    string
-	FileName string
-}
-
-var geofileAllowlist = map[string]geofileEntry{
-	"geoip.dat":      {"https://github.com/Loyalsoldier/v2ray-rules-dat", "geoip.dat", "geoip.dat"},
-	"geosite.dat":    {"https://github.com/Loyalsoldier/v2ray-rules-dat", "geosite.dat", "geosite.dat"},
-	"geoip_IR.dat":   {"https://github.com/chocolate4u/Iran-v2ray-rules", "geoip.dat", "geoip_IR.dat"},
-	"geosite_IR.dat": {"https://github.com/chocolate4u/Iran-v2ray-rules", "geosite.dat", "geosite_IR.dat"},
-	"geoip_RU.dat":   {"https://github.com/runetfreedom/russia-v2ray-rules-dat", "geoip.dat", "geoip_RU.dat"},
-	"geosite_RU.dat": {"https://github.com/runetfreedom/russia-v2ray-rules-dat", "geosite.dat", "geosite_RU.dat"},
-}
-
-// GeodataSource identifies a file Xray downloads through its geodata configuration.
-type GeodataSource struct {
-	URL  string `json:"url"`
-	File string `json:"file"`
-}
-
-// StandardGeodataSources derives the panel presets from the geofile update allowlist.
-func StandardGeodataSources() []GeodataSource {
-	sources := make([]GeodataSource, 0, len(geofileAllowlist))
-	for _, entry := range geofileAllowlist {
-		sources = append(sources, GeodataSource{URL: entry.latestURL(), File: entry.FileName})
-	}
-	slices.SortFunc(sources, func(a, b GeodataSource) int { return strings.Compare(a.File, b.File) })
-	return sources
-}
-
-func (entry geofileEntry) latestURL() string {
-	return entry.Repo + "/releases/latest/download/" + entry.Asset
-}
-
-func (entry geofileEntry) taggedURL(tag string) string {
-	return entry.Repo + "/releases/download/" + tag + "/" + entry.Asset
-}
-
-// stagedGeofile is a verified download waiting to be moved into the asset folder.
-type stagedGeofile struct {
-	destPath  string
-	stagePath string
-}
-
-// restartXrayAfterGeofileUpdate is a seam: tests assert that an update which
-// installed nothing also restarted nothing.
-var restartXrayAfterGeofileUpdate = func(s *ServerService) error {
-	return s.restartXrayService(XrayOriginGeodataUpdate)
-}
-
-func (s *ServerService) UpdateGeofile(fileName string) error {
-	// Strict allowlist check to avoid writing uncontrolled files
-	if fileName != "" {
-		if _, ok := geofileAllowlist[fileName]; !ok {
-			return common.NewErrorf("Invalid geofile name: %q not in allowlist", fileName)
+	for _, prefix := range []string{"loopback", "docker", "br-", "veth", "virbr", "tun", "tap", "wg", "tailscale", "zt"} {
+		if strings.HasPrefix(name, prefix) {
+			return true
 		}
 	}
-
-	wanted := geofileAllowlist
-	if fileName != "" {
-		wanted = map[string]geofileEntry{fileName: geofileAllowlist[fileName]}
-	}
-
-	// Atomic per upstream, not across all six: one release's databases belong
-	// together, but a failing repo must not discard another repo's good files.
-	byRepo := make(map[string][]geofileEntry, len(wanted))
-	for _, entry := range wanted {
-		byRepo[entry.Repo] = append(byRepo[entry.Repo], entry)
-	}
-	repos := slices.Sorted(maps.Keys(byRepo))
-
-	binFolder := config.GetBinFolderPath()
-	stageDir, err := os.MkdirTemp(binFolder, "geofile-")
-	if err != nil {
-		return common.NewErrorf("Failed to create staging folder for Geofiles: %v", err)
-	}
-	defer os.RemoveAll(stageDir)
-
-	client := s.settingService.NewProxiedHTTPClient(0)
-
-	var errorMessages []string
-	installed := 0
-	for _, repo := range repos {
-		entries := byRepo[repo]
-		slices.SortFunc(entries, func(a, b geofileEntry) int { return strings.Compare(a.FileName, b.FileName) })
-
-		staged, err := s.stageGeofileRelease(client, entries, binFolder, stageDir)
-		if err != nil {
-			errorMessages = append(errorMessages, err.Error())
-			continue
-		}
-		for _, file := range staged {
-			if err := os.Rename(file.stagePath, file.destPath); err != nil {
-				errorMessages = append(errorMessages, fmt.Sprintf("Failed to install Geofile %s: %v", file.destPath, err))
-				continue
-			}
-			installed++
-		}
-	}
-
-	// Nothing changed, so there is no reason to restart the core and drop every
-	// client connection.
-	if installed > 0 {
-		if err := restartXrayAfterGeofileUpdate(s); err != nil {
-			errorMessages = append(errorMessages, fmt.Sprintf("Updated Geofiles but Failed to start Xray: %v", err))
-		}
-	}
-
-	if len(errorMessages) > 0 {
-		return common.NewErrorf("%s", strings.Join(errorMessages, "\r\n"))
-	}
-
-	return nil
-}
-
-// stageGeofileRelease downloads one upstream's databases and verifies each
-// against a digest from the same release, staging all of them or none.
-func (s *ServerService) stageGeofileRelease(client *http.Client, entries []geofileEntry, binFolder, stageDir string) ([]stagedGeofile, error) {
-	// Resolve "latest" once. These upstreams publish several times a day, and a
-	// release landing mid-batch would check one release's digest against another's bytes.
-	tag, err := resolveGeofileTag(client, entries[0].latestURL())
-	if err != nil {
-		return nil, common.NewErrorf("Error resolving Geofile release from %s: %v", entries[0].Repo, err)
-	}
-
-	var staged []stagedGeofile
-	for _, entry := range entries {
-		destPath := filepath.Join(binFolder, entry.FileName)
-		stagePath := filepath.Join(stageDir, entry.FileName)
-		changed, err := s.stageGeofile(client, entry, tag, destPath, stagePath)
-		if err != nil {
-			return nil, common.NewErrorf("Error downloading Geofile '%s': %v", entry.FileName, err)
-		}
-		if changed {
-			staged = append(staged, stagedGeofile{destPath: destPath, stagePath: stagePath})
-		}
-	}
-	return staged, nil
-}
-
-// resolveGeofileTag reads the immutable release tag a `latest` download
-// redirects to, so the asset and its digest cannot come from two releases.
-func resolveGeofileTag(client *http.Client, latestURL string) (string, error) {
-	pinned := *client
-	pinned.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, latestURL, nil)
-	if err != nil {
-		return "", err
-	}
-	resp, err := pinned.Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	_, _ = io.Copy(io.Discard, resp.Body)
-
-	location := resp.Header.Get("Location")
-	if location == "" {
-		return "", common.NewErrorf("expected a redirect to a tagged release, got HTTP %d", resp.StatusCode)
-	}
-	return geofileTagFromLocation(location)
-}
-
-// geofileTagFromLocation pulls <tag> out of a .../releases/download/<tag>/<asset>
-// redirect target.
-func geofileTagFromLocation(location string) (string, error) {
-	const marker = "/releases/download/"
-	_, after, ok := strings.Cut(location, marker)
-	if !ok {
-		return "", common.NewErrorf("unexpected release redirect %q", location)
-	}
-	tag, _, found := strings.Cut(after, "/")
-	if !found || tag == "" {
-		return "", common.NewErrorf("unexpected release redirect %q", location)
-	}
-	return tag, nil
-}
-
-// stageGeofile downloads one database into stagePath and checks it against the
-// SHA-256 its upstream publishes. It reports false on 304, staging nothing.
-func (s *ServerService) stageGeofile(client *http.Client, entry geofileEntry, tag, destPath, stagePath string) (bool, error) {
-	assetURL := entry.taggedURL(tag)
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, assetURL, nil)
-	if err != nil {
-		return false, common.NewErrorf("Failed to create HTTP request for %s: %v", assetURL, err)
-	}
-
-	if fileInfo, err := os.Stat(destPath); err == nil {
-		if localFileModTime := fileInfo.ModTime(); !localFileModTime.IsZero() {
-			req.Header.Set("If-Modified-Since", localFileModTime.UTC().Format(http.TimeFormat))
-		}
-	}
-
-	resp, err := client.Do(req)
-	if err != nil {
-		return false, common.NewErrorf("Failed to download Geofile from %s: %v", assetURL, err)
-	}
-	defer resp.Body.Close()
-
-	// Parse Last-Modified header from server
-	var serverModTime time.Time
-	if serverModTimeStr := resp.Header.Get("Last-Modified"); serverModTimeStr != "" {
-		parsedTime, err := time.Parse(http.TimeFormat, serverModTimeStr)
-		if err != nil {
-			logger.Warningf("Failed to parse Last-Modified header for %s: %v", assetURL, err)
-		} else {
-			serverModTime = parsedTime
-		}
-	}
-
-	// The conditional GET above reads this back, so it must survive the rename.
-	setModTime := func(target string) {
-		if !serverModTime.IsZero() {
-			if err := os.Chtimes(target, serverModTime, serverModTime); err != nil {
-				logger.Warningf("Failed to update modification time for %s: %v", target, err)
-			}
-		}
-	}
-
-	// Handle 304 Not Modified
-	if resp.StatusCode == http.StatusNotModified {
-		setModTime(destPath)
-		return false, nil
-	}
-
-	if resp.StatusCode != http.StatusOK {
-		return false, common.NewErrorf("Failed to download Geofile from %s: received status code %d", assetURL, resp.StatusCode)
-	}
-
-	file, err := os.Create(stagePath)
-	if err != nil {
-		return false, common.NewErrorf("Failed to create Geofile %s: %v", stagePath, err)
-	}
-	hasher := sha256.New()
-	if _, err := io.Copy(io.MultiWriter(file, hasher), resp.Body); err != nil {
-		file.Close()
-		return false, common.NewErrorf("Failed to save Geofile %s: %v", stagePath, err)
-	}
-	if err := file.Close(); err != nil {
-		return false, common.NewErrorf("Failed to save Geofile %s: %v", stagePath, err)
-	}
-
-	// TLS protects the transport, not the artifact. Xray parses these databases
-	// when it builds its routing matchers, so a bad one takes the core down.
-	want, err := s.fetchGeofileDigest(client, assetURL+".sha256sum", entry.Asset)
-	if err != nil {
-		return false, err
-	}
-	if got := hex.EncodeToString(hasher.Sum(nil)); !strings.EqualFold(got, want) {
-		return false, common.NewErrorf("does not match the published SHA-256 checksum, so the download is corrupted or has been tampered with (expected %s, got %s)", want, got)
-	}
-
-	setModTime(stagePath)
-	return true, nil
-}
-
-// fetchGeofileDigest downloads the .sha256sum sidecar published beside a geo
-// database and returns the digest it lists for assetName.
-func (s *ServerService) fetchGeofileDigest(client *http.Client, sumsURL, assetName string) (string, error) {
-	req, reqErr := http.NewRequestWithContext(context.Background(), http.MethodGet, sumsURL, nil)
-	if reqErr != nil {
-		return "", fmt.Errorf("download geofile checksum: %w", reqErr)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("download geofile checksum: %w", err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("download geofile checksum: unexpected HTTP %d", resp.StatusCode)
-	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxXrayDigestBytes))
-	if err != nil {
-		return "", fmt.Errorf("download geofile checksum: %w", err)
-	}
-	return parseGeofileDigest(raw, assetName)
-}
-
-// parseGeofileDigest returns the SHA-256 hex a sidecar lists for assetName,
-// matching on base name since upstreams record "geoip.dat" or "release/geoip.dat".
-func parseGeofileDigest(sums []byte, assetName string) (string, error) {
-	for line := range strings.SplitSeq(string(sums), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) != 2 {
-			continue
-		}
-		// A leading "*" is sha256sum's own binary-mode marker, not part of the name.
-		if path.Base(strings.TrimPrefix(fields[1], "*")) != assetName {
-			continue
-		}
-		digest := strings.ToLower(fields[0])
-		if _, err := hex.DecodeString(digest); err != nil || len(digest) != sha256.Size*2 {
-			return "", fmt.Errorf("geofile checksum: malformed SHA-256 entry for %s", assetName)
-		}
-		return digest, nil
-	}
-	return "", fmt.Errorf("geofile checksum: no SHA-256 entry for %s", assetName)
-}
-
-// parseXrayKeyPairOutput reads the two-line "Label: value" output that xray's
-// key-generation subcommands (x25519, mldsa65, mlkem768) print and returns the
-// two values. Short or label-less output yields an error instead of panicking
-// on an out-of-range slice index, so a future xray version that changes the
-// format degrades to a 500 with a message rather than a crash.
-func parseXrayKeyPairOutput(output string) (string, string, error) {
-	lines := strings.Split(output, "\n")
-	if len(lines) < 2 {
-		return "", "", common.NewError("unexpected key generator output")
-	}
-	first := strings.Split(lines[0], ":")
-	second := strings.Split(lines[1], ":")
-	if len(first) < 2 || len(second) < 2 {
-		return "", "", common.NewError("unexpected key generator output")
-	}
-	return strings.TrimSpace(first[1]), strings.TrimSpace(second[1]), nil
-}
-
-func (s *ServerService) GetNewX25519Cert() (any, error) {
-	// Run the command
-	cmd := exec.CommandContext(context.Background(), xray.GetBinaryPath(), "x25519")
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	err := cmd.Run()
-	if err != nil {
-		return nil, err
-	}
-
-	privateKey, publicKey, err := parseXrayKeyPairOutput(out.String())
-	if err != nil {
-		return nil, err
-	}
-
-	keyPair := map[string]any{
-		"privateKey": privateKey,
-		"publicKey":  publicKey,
-	}
-
-	return keyPair, nil
-}
-
-func (s *ServerService) GetNewmldsa65() (*MLDSA65Response, error) {
-	// Run the command
-	cmd := exec.CommandContext(context.Background(), xray.GetBinaryPath(), "mldsa65")
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	err := cmd.Run()
-	if err != nil {
-		return nil, err
-	}
-
-	seed, verify, err := parseXrayKeyPairOutput(out.String())
-	if err != nil {
-		return nil, err
-	}
-
-	keyPair := &MLDSA65Response{
-		Seed:   seed,
-		Verify: verify,
-	}
-
-	return keyPair, nil
-}
-
-// GetCertHash parses a certificate (from a file path or inline PEM/DER content)
-// and returns the hex-encoded SHA-256 over each certificate's raw DER — the
-// value xray-core's pinnedPeerCertSha256 (pcs) expects. Lets the panel fill the
-// pinned-cert field from the inbound's own certificate without the user
-// computing the hash by hand.
-func (s *ServerService) GetCertHash(certFile string, certContent string) ([]string, error) {
-	var certBytes []byte
-	if path := strings.TrimSpace(certFile); path != "" {
-		// Guard against path traversal: only hash certificate files the panel
-		// already references in its own configuration (an inbound's TLS
-		// certificateFile or the panel's own web cert). The path handed to
-		// os.ReadFile comes from that allow-list, never directly from the
-		// caller-supplied value.
-		known, ok := s.resolveKnownCertFile(path)
-		if !ok {
-			return nil, common.NewError("certificate file is not referenced by any inbound or panel setting")
-		}
-		if err := xray.CheckCertFile(known); err != nil {
-			return nil, err
-		}
-		b, err := os.ReadFile(known)
-		if err != nil {
-			return nil, err
-		}
-		certBytes = b
-	} else if strings.TrimSpace(certContent) != "" {
-		certBytes = []byte(certContent)
-	} else {
-		return nil, common.NewError("no certificate provided")
-	}
-
-	var certs []*x509.Certificate
-	if bytes.Contains(certBytes, []byte("BEGIN")) {
-		rest := certBytes
-		for {
-			block, remain := pem.Decode(rest)
-			if block == nil {
-				break
-			}
-			cert, err := x509.ParseCertificate(block.Bytes)
-			if err != nil {
-				return nil, common.NewError("unable to decode certificate: ", err)
-			}
-			certs = append(certs, cert)
-			rest = remain
-		}
-	} else {
-		parsed, err := x509.ParseCertificates(certBytes)
-		if err != nil {
-			return nil, common.NewError("unable to parse certificates: ", err)
-		}
-		certs = parsed
-	}
-
-	if len(certs) == 0 {
-		return nil, common.NewError("no certificates found")
-	}
-
-	hashes := make([]string, 0, len(certs))
-	for _, cert := range certs {
-		sum := sha256.Sum256(cert.Raw)
-		hashes = append(hashes, hex.EncodeToString(sum[:]))
-	}
-	return hashes, nil
-}
-
-// resolveKnownCertFile checks the caller-supplied certificate path against the
-// set of certificate files the panel already references (inbound TLS configs
-// plus the panel's own web cert) and, on a match, returns the path taken from
-// that configuration — not the caller's value. This both confines reads to
-// known certificates and breaks the user-input-to-filesystem taint flow.
-func (s *ServerService) resolveKnownCertFile(certFile string) (string, bool) {
-	want := filepath.Clean(certFile)
-	for _, known := range s.knownCertFiles() {
-		if filepath.Clean(known) == want {
-			return known, true
-		}
-	}
-	return "", false
-}
-
-// knownCertFiles collects every certificate file path the panel legitimately
-// references: the certificateFile of each inbound's TLS settings and the
-// panel's own web TLS certificate.
-func (s *ServerService) knownCertFiles() []string {
-	var files []string
-	if cert, err := s.settingService.GetCertFile(); err == nil {
-		if cert = strings.TrimSpace(cert); cert != "" {
-			files = append(files, cert)
-		}
-	}
-	if inbounds, err := s.inboundService.GetAllInbounds(); err == nil {
-		for _, inbound := range inbounds {
-			// A node row's path names a file on the node's host, not on this one.
-			if inbound.NodeID != nil {
-				continue
-			}
-			files = collectCertFiles(inbound.StreamSettings, files)
-		}
-	}
-	return files
-}
-
-// collectCertFiles walks a stream-settings JSON document and appends the value
-// of every "certificateFile" field it finds (TLS settings may nest them under
-// several keys depending on the security type).
-func collectCertFiles(streamSettings string, out []string) []string {
-	streamSettings = strings.TrimSpace(streamSettings)
-	if streamSettings == "" {
-		return out
-	}
-	var parsed any
-	if err := json.Unmarshal([]byte(streamSettings), &parsed); err != nil {
-		return out
-	}
-	return walkCertFiles(parsed, out)
-}
-
-func walkCertFiles(node any, out []string) []string {
-	switch v := node.(type) {
-	case map[string]any:
-		for key, val := range v {
-			if key == "certificateFile" {
-				if path, ok := val.(string); ok {
-					if path = strings.TrimSpace(path); path != "" {
-						out = append(out, path)
-					}
-				}
-			}
-			out = walkCertFiles(val, out)
-		}
-	case []any:
-		for _, item := range v {
-			out = walkCertFiles(item, out)
-		}
-	}
-	return out
-}
-
-// GetRemoteCertHash opens a uTLS (Chrome fingerprint) handshake to a remote
-// endpoint and returns the hex-encoded SHA-256 of its leaf certificate — the
-// value to put in pinnedPeerCertSha256 (pcs) when pinning a server whose
-// certificate file you don't hold (a CDN front, a REALITY dest, an external
-// proxy). A native handshake replaces the old `xray tls ping` subprocess so the
-// real dial/handshake failure (connection refused, timeout, …) surfaces
-// verbatim. `server` may be host or host:port; the port defaults to 443.
-// allowPrivate lifts the SSRF guard for this one probe (the panel's confirmed opt-in).
-func (s *ServerService) GetRemoteCertHash(server string, allowPrivate bool) ([]string, error) {
-	server = strings.TrimSpace(server)
-	if server == "" {
-		return nil, common.NewError("no server provided")
-	}
-
-	host, port := server, "443"
-	if h, p, err := stdnet.SplitHostPort(server); err == nil {
-		host, port = h, p
-	}
-
-	ctx, cancel := context.WithTimeout(netsafe.ContextWithAllowPrivate(context.Background(), allowPrivate), 10*time.Second)
-	defer cancel()
-	tcpConn, err := netsafe.SSRFGuardedDialContext(ctx, "tcp", stdnet.JoinHostPort(host, port))
-	if err != nil {
-		return nil, fmt.Errorf("failed to dial %s: %w", stdnet.JoinHostPort(host, port), err)
-	}
-	defer tcpConn.Close()
-	_ = tcpConn.SetDeadline(time.Now().Add(15 * time.Second))
-
-	tlsConn := utls.UClient(tcpConn, &utls.Config{
-		ServerName:         host,
-		InsecureSkipVerify: true,
-		NextProtos:         []string{"h2", "http/1.1"},
-	}, utls.HelloChrome_Auto)
-	defer tlsConn.Close()
-	if err := tlsConn.Handshake(); err != nil {
-		return nil, common.NewErrorf("tls handshake with %s failed: %s", host, err)
-	}
-
-	certs := tlsConn.ConnectionState().PeerCertificates
-	if len(certs) == 0 {
-		return nil, common.NewError("no certificate returned by ", host)
-	}
-	// PeerCertificates[0] is always the leaf the connection verifies against —
-	// robust for IP-only self-signed certs that carry no DNS SANs.
-	sum := sha256.Sum256(certs[0].Raw)
-	return []string{hex.EncodeToString(sum[:])}, nil
-}
-
-func (s *ServerService) GetNewEchCert(sni string) (any, error) {
-	// Run the command
-	cmd := exec.CommandContext(context.Background(), xray.GetBinaryPath(), "tls", "ech", "--serverName", sni)
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	err := cmd.Run()
-	if err != nil {
-		return nil, err
-	}
-
-	lines := strings.Split(out.String(), "\n")
-	if len(lines) < 4 {
-		return nil, common.NewError("invalid ech cert")
-	}
-
-	configList := lines[1]
-	serverKeys := lines[3]
-
-	return map[string]any{
-		"echServerKeys": serverKeys,
-		"echConfigList": configList,
-	}, nil
-}
-
-func (s *ServerService) GetNewVlessEnc() (any, error) {
-	cmd := exec.CommandContext(context.Background(), xray.GetBinaryPath(), "vlessenc")
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	if err := cmd.Run(); err != nil {
-		return nil, err
-	}
-
-	auths := parseVlessEncAuths(out.String())
-	auths = append(auths, deriveVlessEncModes(auths)...)
-
-	return map[string]any{
-		"auths": auths,
-	}, nil
-}
-
-func deriveVlessEncModes(auths []map[string]string) []map[string]string {
-	var extra []map[string]string
-	for _, a := range auths {
-		for _, mode := range []string{"xorpub", "random"} {
-			dec := strings.Replace(a["decryption"], ".native.", "."+mode+".", 1)
-			enc := strings.Replace(a["encryption"], ".native.", "."+mode+".", 1)
-			if dec == a["decryption"] && enc == a["encryption"] {
-				continue
-			}
-			extra = append(extra, map[string]string{
-				"id":         a["id"] + "_" + mode,
-				"label":      a["label"] + " (" + mode + ")",
-				"decryption": dec,
-				"encryption": enc,
-			})
-		}
-	}
-	return extra
-}
-
-func parseVlessEncAuths(output string) []map[string]string {
-	lines := strings.Split(output, "\n")
-	var auths []map[string]string
-	var current map[string]string
-
-	for _, line := range lines {
-		line = strings.TrimSpace(line)
-		if strings.HasPrefix(line, "Authentication:") {
-			if current != nil {
-				auths = append(auths, current)
-			}
-			label := strings.TrimSpace(strings.TrimPrefix(line, "Authentication:"))
-			current = map[string]string{
-				"id":    vlessEncAuthID(label),
-				"label": label,
-			}
-		} else if strings.HasPrefix(line, `"decryption"`) || strings.HasPrefix(line, `"encryption"`) {
-			parts := strings.SplitN(line, ":", 2)
-			if len(parts) == 2 && current != nil {
-				key := strings.Trim(parts[0], `" `)
-				val := strings.TrimSpace(parts[1])
-				val = strings.TrimSuffix(val, ",")
-				val = strings.Trim(val, `" `)
-				current[key] = val
-			}
-		}
-	}
-
-	if current != nil {
-		auths = append(auths, current)
-	}
-
-	return auths
-}
-
-func vlessEncAuthID(label string) string {
-	normalized := strings.NewReplacer("-", "", "_", "", " ", "").Replace(strings.ToLower(label))
-	switch {
-	case strings.Contains(normalized, "mlkem768"):
-		return "mlkem768"
-	case strings.Contains(normalized, "x25519"):
-		return "x25519"
-	default:
-		return normalized
-	}
-}
-
-func (s *ServerService) GetNewUUID() (*NewUUIDResponse, error) {
-	newUUID, err := uuid.NewRandom()
-	if err != nil {
-		return nil, fmt.Errorf("failed to generate UUID: %w", err)
-	}
-
-	return &NewUUIDResponse{
-		UUID: newUUID.String(),
-	}, nil
-}
-
-func (s *ServerService) GetNewmlkem768() (*MLKEM768Response, error) {
-	// Run the command
-	cmd := exec.CommandContext(context.Background(), xray.GetBinaryPath(), "mlkem768")
-	var out bytes.Buffer
-	cmd.Stdout = &out
-	err := cmd.Run()
-	if err != nil {
-		return nil, err
-	}
-
-	seed, client, err := parseXrayKeyPairOutput(out.String())
-	if err != nil {
-		return nil, err
-	}
-
-	keyPair := &MLKEM768Response{
-		Seed:   seed,
-		Client: client,
-	}
-
-	return keyPair, nil
+	return false
 }

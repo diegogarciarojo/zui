@@ -2,8 +2,8 @@
 package websocket
 
 import (
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/global"
+	"z-ui/internal/logger"
+	"z-ui/internal/web/global"
 )
 
 // GetHub returns the global WebSocket hub instance.
@@ -38,41 +38,17 @@ func BroadcastStatus(status any) {
 	}
 }
 
-// BroadcastTraffic broadcasts traffic statistics update to all connected clients.
-func BroadcastTraffic(traffic any) {
+// BroadcastFleet pushes the 2b2t queue / betterWaking summary.
+func BroadcastFleet(fleet any) {
 	if hub := GetHub(); hub != nil {
-		hub.Broadcast(MessageTypeTraffic, traffic)
+		hub.Broadcast(MessageTypeFleet, fleet)
 	}
 }
 
-// BroadcastClientStats broadcasts absolute per-client traffic counters. Small
-// installs send the complete row set each cycle (payload key snapshot=true);
-// above the traffic job's snapshot threshold only the rows active in the
-// latest collection window are sent (snapshot=false), which keeps the payload
-// under the hub's cap at any client count.
-func BroadcastClientStats(stats any) {
+// BroadcastProxies tells browsers the proxy list changed.
+func BroadcastProxies(proxies any) {
 	if hub := GetHub(); hub != nil {
-		hub.Broadcast(MessageTypeClientStats, stats)
-	}
-}
-
-// BroadcastInbounds broadcasts inbounds list update to all connected clients.
-func BroadcastInbounds(inbounds any) {
-	if hub := GetHub(); hub != nil {
-		hub.Broadcast(MessageTypeInbounds, inbounds)
-	}
-}
-
-func BroadcastNodes(nodes any) {
-	if hub := GetHub(); hub != nil {
-		hub.Broadcast(MessageTypeNodes, nodes)
-	}
-}
-
-// BroadcastOutbounds broadcasts outbounds list update to all connected clients.
-func BroadcastOutbounds(outbounds any) {
-	if hub := GetHub(); hub != nil {
-		hub.Broadcast(MessageTypeOutbounds, outbounds)
+		hub.Broadcast(MessageTypeProxies, proxies)
 	}
 }
 
@@ -89,22 +65,8 @@ func BroadcastNotification(title, message, level string) {
 	})
 }
 
-// BroadcastXrayState broadcasts Xray state change to all connected clients.
-func BroadcastXrayState(state string, errorMsg string) {
-	hub := GetHub()
-	if hub == nil {
-		return
-	}
-	hub.Broadcast(MessageTypeXrayState, map[string]string{
-		"state":    state,
-		"errorMsg": errorMsg,
-	})
-}
-
 // BroadcastInvalidate sends a lightweight signal telling clients to re-fetch
-// the named data type via REST. Use this when the caller already knows the
-// payload is too large to push directly (e.g., 10k+ clients) to skip the
-// JSON-marshal cost on the hot path.
+// the named data type via REST.
 func BroadcastInvalidate(dataType MessageType) {
 	if hub := GetHub(); hub != nil {
 		hub.broadcastInvalidate(dataType)

@@ -7,11 +7,11 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/database/model"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/common"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/crypto"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/random"
+	"z-ui/internal/database"
+	"z-ui/internal/database/model"
+	"z-ui/internal/util/common"
+	"z-ui/internal/util/crypto"
+	"z-ui/internal/util/random"
 )
 
 type ApiTokenService struct{}
@@ -57,12 +57,8 @@ func NormalizeScope(scope string) (string, error) {
 		return model.ApiScopeAdmin, nil
 	case model.ApiScopeMonitor:
 		return model.ApiScopeMonitor, nil
-	case model.ApiScopeNodeSync:
-		return model.ApiScopeNodeSync, nil
-	case model.ApiScopeNodeAdmin:
-		return model.ApiScopeNodeAdmin, nil
 	default:
-		return "", common.NewError("scope must be 'admin', 'monitor', 'node-sync', or 'node-admin'")
+		return "", common.NewError("scope must be 'admin' or 'monitor'")
 	}
 }
 

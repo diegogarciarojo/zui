@@ -1,10 +1,9 @@
-// Package main is the entry point for the 3x-ui web panel application.
-// It initializes the database, web server, and handles command-line operations for managing the panel.
+// Package main is the entry point of the Z-UI panel: it runs the web server
+// and offers the `z-ui setting|cert|migrate-db` commands the installer uses.
 package main
 
 import (
 	"context"
-	_ "embed"
 	"errors"
 	"flag"
 	"fmt"
@@ -12,71 +11,32 @@ import (
 	"net/http"
 	_ "net/http/pprof"
 	"os"
-	"os/exec"
 	"os/signal"
-	"runtime"
 	"strings"
 	"syscall"
-	_ "unsafe"
 
-	"github.com/mhsanaei/3x-ui/v3/internal/config"
-	"github.com/mhsanaei/3x-ui/v3/internal/crypto/nodetoken"
-	"github.com/mhsanaei/3x-ui/v3/internal/database"
-	"github.com/mhsanaei/3x-ui/v3/internal/logger"
-	"github.com/mhsanaei/3x-ui/v3/internal/sub"
-	"github.com/mhsanaei/3x-ui/v3/internal/tunnelmonitor"
-	"github.com/mhsanaei/3x-ui/v3/internal/util/sys"
-	"github.com/mhsanaei/3x-ui/v3/internal/web"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/global"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service/panel"
-	"github.com/mhsanaei/3x-ui/v3/internal/web/service/tgbot"
+	"z-ui/internal/config"
+	"z-ui/internal/database"
+	"z-ui/internal/logger"
+	"z-ui/internal/util/sys"
+	"z-ui/internal/web"
+	"z-ui/internal/web/global"
+	"z-ui/internal/web/service"
+	"z-ui/internal/web/service/panel"
 
 	"github.com/joho/godotenv"
 	"github.com/op/go-logging"
 )
 
 // cliFallbackTokenName is the single token the CLI regenerates, so `-getApiToken`
-// cannot accumulate admin-equivalent credentials that are never revoked.
+// cannot pile up admin credentials that are never revoked.
 const cliFallbackTokenName = "cli-fallback"
 
-// installTokenName is minted once on a panel with no tokens and is deliberately
-// not the rotated slot, so the credential the installer recorded keeps working.
+// installTokenName is minted once on a panel with no tokens, so the credential
+// the installer recorded keeps working after later CLI calls.
 const installTokenName = "install"
 
-// initNodeTokenCrypto loads the process codec, preferring the key file over
-// the environment and failing closed when an enabled policy lacks a key.
-func initNodeTokenCrypto() error {
-	mode, err := nodetoken.ParseMode(config.GetNodeTokenEncryptionMode())
-	if err != nil {
-		return err
-	}
-	if mode == nodetoken.ModeOff {
-		c, _ := nodetoken.NewCodec(nodetoken.ModeOff, nil)
-		nodetoken.Init(c)
-		return nil
-	}
-	ring, ferr := (nodetoken.FileKeySource{Path: config.GetNodeTokenKeyFile()}).Load()
-	if ferr != nil {
-		var eerr error
-		if ring, eerr = (nodetoken.EnvKeySource{Var: config.GetNodeTokenKeyEnv()}).Load(); eerr != nil {
-			return fmt.Errorf("load node-token key: file: %w; env: %w", ferr, eerr)
-		}
-	}
-	c, err := nodetoken.NewCodec(mode, ring)
-	if err != nil {
-		return err
-	}
-	nodetoken.Init(c)
-	// The CLI runs before package logger initialization, so use log.Printf.
-	log.Printf("node-token encryption enabled (mode=%s, active-key=%s)", config.GetNodeTokenEncryptionMode(), c.ActiveKeyID())
-	return nil
-}
-
-// runWebServer initializes and starts the web server for the 3x-ui panel.
-func runWebServer() {
-	log.Printf("Starting %v %v", config.GetName(), config.GetPanelVersion())
-
+func initLogger() {
 	switch config.GetLogLevel() {
 	case config.Debug:
 		logger.InitLogger(logging.DEBUG)
@@ -91,14 +51,19 @@ func runWebServer() {
 	default:
 		log.Fatalf("Unknown log level: %v", config.GetLogLevel())
 	}
+}
 
+// runWebServer starts the panel and serves until SIGTERM/SIGINT; SIGHUP restarts it in place.
+func runWebServer() {
+	log.Printf("Starting %v %v", config.GetName(), config.GetPanelVersion())
+	initLogger()
 	_ = godotenv.Load()
 
 	for _, line := range sys.ApplyMemoryTuning() {
 		logger.Info(line)
 	}
 
-	if os.Getenv("XUI_PPROF") == "true" {
+	if os.Getenv("ZUI_PPROF") == "true" {
 		go func() {
 			logger.Info("pprof profiling server listening on 127.0.0.1:6060")
 			if err := http.ListenAndServe("127.0.0.1:6060", nil); err != nil {
@@ -107,16 +72,10 @@ func runWebServer() {
 		}()
 	}
 
-	if err := initNodeTokenCrypto(); err != nil {
-		log.Fatalf("Error initializing node-token encryption: %v", err)
-	}
-
-	err := database.InitDB(config.GetDBPath())
-	if err != nil {
+	if err := database.InitDB(config.GetDBPath()); err != nil {
 		log.Fatalf("Error initializing database: %v", err)
 	}
-	// Created here, not in InitDB: a CLI call's output is often piped away, and
-	// this log is the one place an operator reads the first login from.
+	// Logged here rather than in InitDB: this log is where an operator reads the first login.
 	username, password, err := database.EnsureFirstUser()
 	if err != nil {
 		log.Fatalf("Error creating the first panel user: %v", err)
@@ -125,23 +84,13 @@ func runWebServer() {
 		log.Printf("No panel user existed, so one was generated. Username: %s  Password: %s  (shown once; change it in Panel Settings)", username, password)
 	}
 
-	server := web.NewServer(sub.NewLinkProvider())
+	server := web.NewServer()
 	global.SetWebServer(server)
-	err = server.Start()
-	if err != nil {
+	if err := server.Start(); err != nil {
 		log.Fatalf("Error starting web server: %v", err)
 	}
 
-	sub.SetDistFS(web.EmbeddedDist())
-	subServer := sub.NewServer()
-	global.SetSubServer(subServer)
-	err = subServer.Start()
-	if err != nil {
-		log.Fatalf("Error starting sub server: %v", err)
-	}
-
 	sigCh := make(chan os.Signal, 8)
-	// Trap shutdown signals
 	signal.Notify(sigCh, syscall.SIGHUP, syscall.SIGTERM, sys.SIGUSR1, os.Interrupt)
 	global.SetRestartHook(func() {
 		select {
@@ -150,45 +99,17 @@ func runWebServer() {
 		}
 	})
 
-	var stopTunnelHealthMonitor context.CancelFunc
-	monitorCfg := tunnelmonitor.ConfigFromEnv()
-	if monitorCfg.Enabled {
-		if monitorCfg.ProxyURL == "" {
-			logger.Warning("Tunnel health monitor enabled without XUI_TUNNEL_HEALTH_PROXY: the probe measures host connectivity, not the xray tunnel, so failures will restart xray without fixing host network issues")
-		}
-
-		monitorCtx, cancel := context.WithCancel(context.Background())
-		stopTunnelHealthMonitor = cancel
-
-		monitor, err := tunnelmonitor.New(monitorCfg, func(_ context.Context) error {
-			logger.Warning("Tunnel health monitor threshold reached, restarting xray-core")
-			return (&service.XrayService{}).RestartXrayFrom(true, service.XrayOriginTunnelHealth)
-		})
-		if err != nil {
-			logger.Warning("Tunnel health monitor disabled: ", err)
-		} else {
-			go monitor.Run(monitorCtx)
-		}
-	}
 	for shutdown := false; !shutdown; {
 		switch <-sigCh {
 		case syscall.SIGHUP:
-			logger.Info("Received SIGHUP signal. Restarting servers...")
-
-			var nextWeb *web.Server
-			var nextSub *sub.Server
+			logger.Info("Received SIGHUP signal. Restarting the panel...")
+			var next *web.Server
 			pending, err := runPanelRestart(sigCh, panelRestartTimeout,
-				panelRestartPhase{"panel shutdown", server.StopPanelOnly},
-				panelRestartPhase{"subscription shutdown", subServer.StopWithContext},
+				panelRestartPhase{"panel shutdown", server.StopWithContext},
 				panelRestartPhase{"panel startup", func(context.Context) error {
-					nextWeb = web.NewServer(sub.NewLinkProvider())
-					global.SetWebServer(nextWeb)
-					return nextWeb.StartPanelOnly()
-				}},
-				panelRestartPhase{"subscription startup", func(context.Context) error {
-					nextSub = sub.NewServer()
-					global.SetSubServer(nextSub)
-					return nextSub.Start()
+					next = web.NewServer()
+					global.SetWebServer(next)
+					return next.Start()
 				}},
 			)
 			if err != nil {
@@ -197,335 +118,169 @@ func runWebServer() {
 				}
 				log.Fatalf("Panel restart failed, exiting for supervisor recovery: %v", err)
 			}
-			server, subServer = nextWeb, nextSub
+			server = next
 			log.Println("Web server restarted successfully.")
-			log.Println("Sub server restarted successfully.")
 			shutdown = pending.shutdown
-			if pending.restartXray && !shutdown {
-				if err := server.RestartXray(service.XrayOriginSignal); err != nil {
-					logger.Error("Failed to restart xray-core:", err)
-				}
-			}
 		case sys.SIGUSR1:
-			logger.Info("Received USR1 signal, restarting xray-core...")
-			err := server.RestartXray(service.XrayOriginSignal)
-			if err != nil {
-				logger.Error("Failed to restart xray-core:", err)
-			}
-
+			// Kept for scripts written for 3x-ui: there is no core process to restart.
+			logger.Info("Received USR1 signal; nothing to restart in Z-UI")
 		default:
 			shutdown = true
 		}
 	}
 
-	if stopTunnelHealthMonitor != nil {
-		stopTunnelHealthMonitor()
-	}
-	// Stop polling before process exit to avoid Telegram 409 conflicts.
-	tgbot.StopBot()
 	if err := server.Stop(); err != nil {
 		logger.Error("Server shutdown failed:", err)
 	}
-	_ = subServer.Stop()
-	log.Println("Shutting down servers.")
+	log.Println("Shutting down the panel.")
 }
 
 // resetSetting resets all panel settings to their default values.
 func resetSetting() error {
-	err := database.InitDB(config.GetDBPath())
-	if err != nil {
+	if err := database.InitDB(config.GetDBPath()); err != nil {
 		fmt.Println("Failed to initialize database:", err)
 		return err
 	}
-
-	settingService := service.SettingService{}
-	err = settingService.ResetSettings()
-	if err != nil {
+	if err := (&service.SettingService{}).ResetSettings(); err != nil {
 		fmt.Println("Failed to reset settings:", err)
 		return err
-	} else {
-		fmt.Println("Settings successfully reset.")
 	}
-	// The reset is never refused, so a default port an inbound already holds is reported.
-	collisions, err := settingService.PanelListenerCollisions()
-	if err != nil {
-		fmt.Println("Could not check the inbounds against the default panel ports:", err)
-		return nil
-	}
-	for _, collision := range collisions {
-		fmt.Println("Warning:", collision)
-	}
-	if len(collisions) > 0 {
-		fmt.Println("Xray will not start until that inbound or the panel uses another port.")
-	}
+	fmt.Println("Settings successfully reset.")
 	return nil
 }
 
-// showSetting displays the current panel settings if show is true.
-func showSetting(show bool) {
-	if show {
-		settingService := service.SettingService{}
-		port, err := settingService.GetPort()
-		if err != nil {
-			fmt.Println("get current port failed, error info:", err)
-		}
-
-		webBasePath, err := settingService.GetBasePath()
-		if err != nil {
-			fmt.Println("get webBasePath failed, error info:", err)
-		}
-
-		certFile, err := settingService.GetCertFile()
-		if err != nil {
-			fmt.Println("get cert file failed, error info:", err)
-		}
-		keyFile, err := settingService.GetKeyFile()
-		if err != nil {
-			fmt.Println("get key file failed, error info:", err)
-		}
-
-		userService := panel.UserService{}
-		hasDefaultCredential, err := userService.HasDefaultCredential()
-		if err != nil {
-			fmt.Println("get current user info failed, error info:", err)
-		}
-
-		fmt.Println("current panel settings as follows:")
-		if certFile == "" || keyFile == "" {
-			fmt.Println("Warning: Panel is not secure with SSL")
-		} else {
-			fmt.Println("Panel is secure with SSL")
-		}
-
-		fmt.Println("hasDefaultCredential:", hasDefaultCredential)
-		fmt.Println("port:", port)
-		fmt.Println("webBasePath:", webBasePath)
-	}
-}
-
-// updateTgbotEnableSts enables or disables the Telegram bot notifications based on the status parameter.
-func updateTgbotEnableSts(status bool) {
+// showSetting prints the settings the management script shows the operator.
+func showSetting() {
 	settingService := service.SettingService{}
-	currentTgSts, err := settingService.GetTgbotEnabled()
+	port, err := settingService.GetPort()
 	if err != nil {
-		fmt.Println(err)
-		return
+		fmt.Println("get current port failed, error info:", err)
 	}
-	logger.Infof("current enabletgbot status[%v],need update to status[%v]", currentTgSts, status)
-	if currentTgSts != status {
-		err := settingService.SetTgbotEnabled(status)
-		if err != nil {
-			fmt.Println(err)
-			return
-		} else {
-			logger.Infof("SetTgbotEnabled[%v] success", status)
-		}
+	webBasePath, err := settingService.GetBasePath()
+	if err != nil {
+		fmt.Println("get webBasePath failed, error info:", err)
 	}
+	certFile, err := settingService.GetCertFile()
+	if err != nil {
+		fmt.Println("get cert file failed, error info:", err)
+	}
+	keyFile, err := settingService.GetKeyFile()
+	if err != nil {
+		fmt.Println("get key file failed, error info:", err)
+	}
+	hasDefaultCredential, err := (&panel.UserService{}).HasDefaultCredential()
+	if err != nil {
+		fmt.Println("get current user info failed, error info:", err)
+	}
+
+	fmt.Println("current panel settings as follows:")
+	if certFile == "" || keyFile == "" {
+		fmt.Println("Warning: Panel is not secure with SSL")
+	} else {
+		fmt.Println("Panel is secure with SSL")
+	}
+	fmt.Println("hasDefaultCredential:", hasDefaultCredential)
+	fmt.Println("port:", port)
+	fmt.Println("webBasePath:", webBasePath)
 }
 
-// updateTgbotSetting updates Telegram bot settings including token, chat ID, and runtime schedule.
-func updateTgbotSetting(tgBotToken string, tgBotChatid string, tgBotRuntime string) {
-	err := database.InitDB(config.GetDBPath())
-	if err != nil {
-		fmt.Println("Error initializing database:", err)
-		return
-	}
-
-	settingService := service.SettingService{}
-
-	if tgBotToken != "" {
-		err := settingService.SetTgBotToken(tgBotToken)
-		if err != nil {
-			fmt.Printf("Error setting Telegram bot token: %v\n", err)
-			return
-		}
-		logger.Info("Successfully updated Telegram bot token.")
-	}
-
-	if tgBotRuntime != "" {
-		err := settingService.SetTgbotRuntime(tgBotRuntime)
-		if err != nil {
-			fmt.Printf("Error setting Telegram bot runtime: %v\n", err)
-			return
-		}
-		logger.Infof("Successfully updated Telegram bot runtime to [%s].", tgBotRuntime)
-	}
-
-	if tgBotChatid != "" {
-		err := settingService.SetTgBotChatId(tgBotChatid)
-		if err != nil {
-			fmt.Printf("Error setting Telegram bot chat ID: %v\n", err)
-			return
-		}
-		logger.Info("Successfully updated Telegram bot chat ID.")
-	}
-}
-
-// encryptNodeTokens re-encrypts stored tokens after enablement or rotation.
-// It requires migration|required mode and a configured key.
-func encryptNodeTokens() {
-	_ = godotenv.Load()
-	if err := initNodeTokenCrypto(); err != nil {
-		fmt.Println("node-token encryption init failed:", err)
-		os.Exit(1)
-	}
+// updateSetting applies the port, credentials, base path, listen IP and 2FA reset flags.
+func updateSetting(port int, username, password, webBasePath, listenIP string, resetTwoFactor bool) error {
 	if err := database.InitDB(config.GetDBPath()); err != nil {
-		fmt.Println("database initialization failed:", err)
-		os.Exit(1)
-	}
-	changed, skipped, err := (&service.NodeService{}).MigrateNodeTokensToActiveKey()
-	if err != nil {
-		fmt.Println("token migration failed:", err)
-		os.Exit(1)
-	}
-	fmt.Printf("node-token migration complete: %d re-encrypted, %d already current/skipped\n", changed, skipped)
-}
-
-// updateSetting updates various panel settings including port, credentials, base path, listen IP, and two-factor authentication.
-func updateSetting(port int, username string, password string, webBasePath string, listenIP string, resetTwoFactor bool) error {
-	err := database.InitDB(config.GetDBPath())
-	if err != nil {
 		fmt.Println("Database initialization failed:", err)
 		return err
 	}
-
 	settingService := service.SettingService{}
-	userService := panel.UserService{}
 
 	if port > 0 {
-		err := settingService.SetPort(port)
-		if err != nil {
+		if err := settingService.SetPort(port); err != nil {
 			fmt.Println("Failed to set port:", err)
 		} else {
 			fmt.Printf("Port set successfully: %v\n", port)
 		}
 	}
-
 	if username != "" || password != "" {
-		err := userService.UpdateFirstUser(username, password)
-		if err != nil {
+		if err := (&panel.UserService{}).UpdateFirstUser(username, password); err != nil {
 			fmt.Println("Failed to update username and password:", err)
 		} else {
 			fmt.Println("Username and password updated successfully")
 		}
 	}
-
 	if webBasePath != "" {
-		err := settingService.SetBasePath(webBasePath)
-		if err != nil {
+		if err := settingService.SetBasePath(webBasePath); err != nil {
 			fmt.Println("Failed to set base URI path:", err)
 		} else {
 			fmt.Println("Base URI path set successfully")
 		}
 	}
-
 	if resetTwoFactor {
-		err := settingService.SetTwoFactorEnable(false)
-
-		if err != nil {
+		if err := settingService.SetTwoFactorEnable(false); err != nil {
 			fmt.Println("Failed to reset two-factor authentication:", err)
 		} else {
 			_ = settingService.SetTwoFactorToken("")
 			fmt.Println("Two-factor authentication reset successfully")
 		}
 	}
-
 	if listenIP != "" {
-		err := settingService.SetListen(listenIP)
-		if err != nil {
+		if err := settingService.SetListen(listenIP); err != nil {
 			fmt.Println("Failed to set listen IP:", err)
 		} else {
 			fmt.Printf("listen %v set successfully\n", listenIP)
 		}
 	}
-
 	return nil
 }
 
-// updateCert updates the SSL certificate files for the panel.
-func updateCert(publicKey string, privateKey string) {
-	err := database.InitDB(config.GetDBPath())
-	if err != nil {
+// updateCert sets (or, with both empty, clears) the panel certificate files.
+func updateCert(publicKey, privateKey string) {
+	if err := database.InitDB(config.GetDBPath()); err != nil {
 		fmt.Println(err)
 		return
 	}
-
-	if (privateKey != "" && publicKey != "") || (privateKey == "" && publicKey == "") {
-		settingService := service.SettingService{}
-		err = settingService.SetCertFile(publicKey)
-		if err != nil {
-			fmt.Println("set certificate public key failed:", err)
-		} else {
-			fmt.Println("set certificate public key success")
-		}
-
-		err = settingService.SetKeyFile(privateKey)
-		if err != nil {
-			fmt.Println("set certificate private key failed:", err)
-		} else {
-			fmt.Println("set certificate private key success")
-		}
-
-		err = settingService.SetSubCertFile(publicKey)
-		if err != nil {
-			fmt.Println("set certificate for subscription public key failed:", err)
-		} else {
-			fmt.Println("set certificate for subscription public key success")
-		}
-
-		err = settingService.SetSubKeyFile(privateKey)
-		if err != nil {
-			fmt.Println("set certificate for subscription private key failed:", err)
-		} else {
-			fmt.Println("set certificate for subscription private key success")
-		}
-	} else {
+	if (privateKey == "") != (publicKey == "") {
 		fmt.Println("both public and private key should be entered.")
-	}
-}
-
-// GetCertificate displays the current SSL certificate settings if getCert is true.
-func GetCertificate(getCert bool) {
-	if getCert {
-		settingService := service.SettingService{}
-		certFile, err := settingService.GetCertFile()
-		if err != nil {
-			fmt.Println("get cert file failed, error info:", err)
-		}
-		keyFile, err := settingService.GetKeyFile()
-		if err != nil {
-			fmt.Println("get key file failed, error info:", err)
-		}
-
-		fmt.Println("cert:", certFile)
-		fmt.Println("key:", keyFile)
-	}
-}
-
-// GetListenIP displays the current panel listen IP address if getListen is true.
-func GetListenIP(getListen bool) {
-	if getListen {
-
-		settingService := service.SettingService{}
-		ListenIP, err := settingService.GetListen()
-		if err != nil {
-			log.Printf("Failed to retrieve listen IP: %v", err)
-			return
-		}
-
-		fmt.Println("listenIP:", ListenIP)
-	}
-}
-
-func GetApiToken(getApiToken bool, tokenName, tokenScope string) {
-	if !getApiToken {
 		return
 	}
-	// An explicit name applies to both branches below; without one each keeps
-	// the name it already used, so every existing invocation is unaffected.
-	name := strings.TrimSpace(tokenName)
-	err := database.InitDB(config.GetDBPath())
+	settingService := service.SettingService{}
+	if err := settingService.SetCertFile(publicKey); err != nil {
+		fmt.Println("set certificate public key failed:", err)
+	} else {
+		fmt.Println("set certificate public key success")
+	}
+	if err := settingService.SetKeyFile(privateKey); err != nil {
+		fmt.Println("set certificate private key failed:", err)
+	} else {
+		fmt.Println("set certificate private key success")
+	}
+}
+
+func showCertificate() {
+	settingService := service.SettingService{}
+	certFile, err := settingService.GetCertFile()
 	if err != nil {
+		fmt.Println("get cert file failed, error info:", err)
+	}
+	keyFile, err := settingService.GetKeyFile()
+	if err != nil {
+		fmt.Println("get key file failed, error info:", err)
+	}
+	fmt.Println("cert:", certFile)
+	fmt.Println("key:", keyFile)
+}
+
+func showListenIP() {
+	listenIP, err := (&service.SettingService{}).GetListen()
+	if err != nil {
+		log.Printf("Failed to retrieve listen IP: %v", err)
+		return
+	}
+	fmt.Println("listenIP:", listenIP)
+}
+
+// printApiToken mints the installer's token, or rotates the CLI one when tokens already exist.
+func printApiToken(tokenName, tokenScope string) {
+	name := strings.TrimSpace(tokenName)
+	if err := database.InitDB(config.GetDBPath()); err != nil {
 		fmt.Println("open database failed, error info:", err)
 		return
 	}
@@ -538,9 +293,6 @@ func GetApiToken(getApiToken bool, tokenName, tokenScope string) {
 	if len(tokens) > 0 {
 		fmt.Printf("There are %d API token(s) configured. Existing tokens cannot be retrieved in plaintext because only hashes are stored.\n", len(tokens))
 		fmt.Println("If you have lost your token, you can manage and generate new tokens through the Panel UI (Settings -> API Tokens).")
-
-		// Rotate one token per name so repeated calls cannot pile up
-		// indefinitely many admin-equivalent tokens that never expire.
 		rotated := name
 		if rotated == "" {
 			rotated = cliFallbackTokenName
@@ -565,24 +317,8 @@ func GetApiToken(getApiToken bool, tokenName, tokenScope string) {
 	fmt.Println("apiToken:", created.Token)
 }
 
-// migrateDb performs database migration operations for the 3x-ui panel.
-func migrateDb() {
-	inboundService := service.InboundService{}
-
-	logger.InitLogger(logging.INFO)
-	err := database.InitDB(config.GetDBPath())
-	if err != nil {
-		log.Fatal(err)
-	}
-	fmt.Println("Start migrating database...")
-	inboundService.MigrateDB()
-	fmt.Println("Migration done!")
-}
-
-// loadServiceEnvFile loads the systemd EnvironmentFile so CLI subcommands like
-// "x-ui setting" hit the same database backend as the panel. godotenv.Load does
-// not override variables already in the environment, so it is a no-op for the
-// systemd-managed service.
+// loadServiceEnvFile loads the systemd EnvironmentFile so CLI subcommands hit the
+// same database as the service; godotenv never overrides variables already set.
 func loadServiceEnvFile() {
 	for _, path := range config.GetEnvFilePaths() {
 		if _, err := os.Stat(path); err != nil {
@@ -595,8 +331,48 @@ func loadServiceEnvFile() {
 	}
 }
 
-// main is the entry point of the 3x-ui application.
-// It parses command-line arguments to run the web server, migrate database, or update settings.
+func runMigrateDb(args []string) {
+	cmd := flag.NewFlagSet("migrate-db", flag.ExitOnError)
+	dsn := cmd.String("dsn", "", "Destination PostgreSQL DSN (postgres://user:pass@host:port/db?sslmode=disable)")
+	src := cmd.String("src", "", "Source SQLite file (defaults to the configured z-ui.db)")
+	dump := cmd.String("dump", "", "Write a portable SQL text dump of --src to this file (.db -> .dump)")
+	restore := cmd.String("restore", "", "Rebuild a SQLite database from this SQL text dump (.dump -> .db); requires --out")
+	out := cmd.String("out", "", "Destination SQLite file for --restore (must not already exist)")
+	if err := cmd.Parse(args); err != nil {
+		fmt.Println(err)
+		return
+	}
+	source := *src
+	if source == "" {
+		source = config.GetDBPath()
+	}
+	switch {
+	case *dump != "":
+		if err := database.DumpSQLite(source, *dump); err != nil {
+			fmt.Println("dump failed:", err)
+			os.Exit(1)
+		}
+		fmt.Printf("Dumped %s -> %s\n", source, *dump)
+	case *restore != "":
+		if *out == "" {
+			fmt.Println("--out is required when using --restore: the destination .db path (must not exist)")
+			return
+		}
+		if err := database.RestoreSQLite(*restore, *out); err != nil {
+			fmt.Println("restore failed:", err)
+			os.Exit(1)
+		}
+		fmt.Printf("Restored %s -> %s\n", *restore, *out)
+	case *dsn != "":
+		if err := database.MigrateData(source, *dsn); err != nil {
+			fmt.Println("migration failed:", err)
+			os.Exit(1)
+		}
+	default:
+		fmt.Println("nothing to do: pass --dump <file>, --restore <file> --out <db>, or --dsn <postgres-dsn>")
+	}
+}
+
 func main() {
 	loadServiceEnvFile()
 
@@ -610,38 +386,14 @@ func main() {
 
 	runCmd := flag.NewFlagSet("run", flag.ExitOnError)
 
-	migrateDbCmd := flag.NewFlagSet("migrate-db", flag.ExitOnError)
-	var migrateDsn string
-	var migrateSrc string
-	var migrateDump string
-	var migrateRestore string
-	var migrateOut string
-	migrateDbCmd.StringVar(&migrateDsn, "dsn", "", "Destination PostgreSQL DSN (postgres://user:pass@host:port/db?sslmode=disable)")
-	migrateDbCmd.StringVar(&migrateSrc, "src", "", "Source SQLite file (defaults to the configured x-ui.db)")
-	migrateDbCmd.StringVar(&migrateDump, "dump", "", "Write a portable SQL text dump of --src to this file (.db -> .dump)")
-	migrateDbCmd.StringVar(&migrateRestore, "restore", "", "Rebuild a SQLite database from this SQL text dump (.dump -> .db); requires --out")
-	migrateDbCmd.StringVar(&migrateOut, "out", "", "Destination SQLite file for --restore (must not already exist)")
-
 	settingCmd := flag.NewFlagSet("setting", flag.ExitOnError)
-	var port int
-	var username string
-	var password string
-	var webBasePath string
-	var listenIP string
-	var getListen bool
-	var webCertFile string
-	var webKeyFile string
-	var tgbottoken string
-	var tgbotchatid string
-	var enabletgbot bool
-	var tgbotRuntime string
-	var reset bool
-	var show bool
-	var getCert bool
-	var getApiToken bool
-	var tokenName string
-	var tokenScope string
-	var resetTwoFactor bool
+	var (
+		port                                       int
+		username, password, webBasePath, listenIP  string
+		webCertFile, webKeyFile, tokenName, scope  string
+		getListen, reset, show, getCert, getApiTok bool
+		resetTwoFactor                             bool
+	)
 	settingCmd.BoolVar(&reset, "reset", false, "Reset all settings")
 	settingCmd.BoolVar(&show, "show", false, "Display current settings")
 	settingCmd.IntVar(&port, "port", 0, "Set panel port number")
@@ -652,15 +404,11 @@ func main() {
 	settingCmd.BoolVar(&resetTwoFactor, "resetTwoFactor", false, "Reset two-factor authentication settings")
 	settingCmd.BoolVar(&getListen, "getListen", false, "Display current panel listenIP IP")
 	settingCmd.BoolVar(&getCert, "getCert", false, "Display current certificate settings")
-	settingCmd.BoolVar(&getApiToken, "getApiToken", false, "Print an API token for CLI use, regenerating it and invalidating the previous one; on a panel with no tokens yet it mints one instead")
+	settingCmd.BoolVar(&getApiTok, "getApiToken", false, "Print an API token for CLI use, regenerating it and invalidating the previous one; on a panel with no tokens yet it mints one instead")
 	settingCmd.StringVar(&tokenName, "tokenName", "", "Name of the token -getApiToken acts on (default: "+cliFallbackTokenName+", or "+installTokenName+" on a panel with no tokens)")
-	settingCmd.StringVar(&tokenScope, "tokenScope", "", "Scope of the token -getApiToken issues: admin, monitor or node-sync (default: the scope of the token it replaces, or admin for a new one)")
+	settingCmd.StringVar(&scope, "tokenScope", "", "Scope of the token -getApiToken issues: admin or monitor (default: the scope of the token it replaces, or admin for a new one)")
 	settingCmd.StringVar(&webCertFile, "webCert", "", "Set path to public key file for panel")
 	settingCmd.StringVar(&webKeyFile, "webCertKey", "", "Set path to private key file for panel")
-	settingCmd.StringVar(&tgbottoken, "tgbottoken", "", "Set token for Telegram bot")
-	settingCmd.StringVar(&tgbotRuntime, "tgbotRuntime", "", "Set cron time for Telegram bot notifications")
-	settingCmd.StringVar(&tgbotchatid, "tgbotchatid", "", "Set chat ID for Telegram bot notifications")
-	settingCmd.BoolVar(&enabletgbot, "enabletgbot", false, "Enable notifications via Telegram bot")
 
 	oldUsage := flag.Usage
 	flag.Usage = func() {
@@ -676,96 +424,46 @@ func main() {
 
 	switch os.Args[1] {
 	case "run":
-		err := runCmd.Parse(os.Args[2:])
-		if err != nil {
+		if err := runCmd.Parse(os.Args[2:]); err != nil {
 			fmt.Println(err)
 			return
 		}
 		runWebServer()
-	case "install-awg-kernel":
-		installAmneziaWGKernelModule()
-	case "migrate":
-		migrateDb()
-	case "encrypt-tokens":
-		encryptNodeTokens()
 	case "migrate-db":
-		if err := migrateDbCmd.Parse(os.Args[2:]); err != nil {
-			fmt.Println(err)
-			return
-		}
-		src := migrateSrc
-		if src == "" {
-			src = config.GetDBPath()
-		}
-		switch {
-		case migrateDump != "":
-			if err := database.DumpSQLite(src, migrateDump); err != nil {
-				fmt.Println("dump failed:", err)
-				os.Exit(1)
-			}
-			fmt.Printf("Dumped %s -> %s\n", src, migrateDump)
-		case migrateRestore != "":
-			if migrateOut == "" {
-				fmt.Println("--out is required when using --restore: the destination .db path (must not exist)")
-				return
-			}
-			if err := database.RestoreSQLite(migrateRestore, migrateOut); err != nil {
-				fmt.Println("restore failed:", err)
-				os.Exit(1)
-			}
-			fmt.Printf("Restored %s -> %s\n", migrateRestore, migrateOut)
-		case migrateDsn != "":
-			if err := database.MigrateData(src, migrateDsn); err != nil {
-				fmt.Println("migration failed:", err)
-				os.Exit(1)
-			}
-		default:
-			fmt.Println("nothing to do: pass --dump <file>, --restore <file> --out <db>, or --dsn <postgres-dsn>")
-		}
+		runMigrateDb(os.Args[2:])
 	case "setting":
-		err := settingCmd.Parse(os.Args[2:])
-		if err != nil {
+		if err := settingCmd.Parse(os.Args[2:]); err != nil {
 			fmt.Println(err)
 			return
 		}
-		// flag stops parsing at the first non-flag argument, so the `-getApiToken true`
-		// form drops every flag written after it. Say so instead of acting on a default.
+		// flag stops at the first positional argument, so say what it dropped.
 		if rest := settingCmd.Args(); len(rest) > 0 {
 			fmt.Printf("warning: ignored %q and any flags after it; put flags before positional arguments\n", strings.Join(rest, " "))
 		}
 		if reset {
-			if err = resetSetting(); err != nil {
+			if resetSetting() != nil {
 				return
 			}
-		} else {
-			if err = updateSetting(port, username, password, webBasePath, listenIP, resetTwoFactor); err != nil {
-				return
-			}
+		} else if updateSetting(port, username, password, webBasePath, listenIP, resetTwoFactor) != nil {
+			return
 		}
 		if webCertFile != "" || webKeyFile != "" {
 			updateCert(webCertFile, webKeyFile)
 		}
 		if show {
-			showSetting(show)
+			showSetting()
 		}
 		if getListen {
-			GetListenIP(getListen)
+			showListenIP()
 		}
 		if getCert {
-			GetCertificate(getCert)
+			showCertificate()
 		}
-		if getApiToken {
-			GetApiToken(getApiToken, tokenName, tokenScope)
-		}
-		if (tgbottoken != "") || (tgbotchatid != "") || (tgbotRuntime != "") {
-			updateTgbotSetting(tgbottoken, tgbotchatid, tgbotRuntime)
-		}
-		if enabletgbot {
-			updateTgbotEnableSts(enabletgbot)
+		if getApiTok {
+			printApiToken(tokenName, scope)
 		}
 	case "cert":
-		err := settingCmd.Parse(os.Args[2:])
-		if err != nil {
+		if err := settingCmd.Parse(os.Args[2:]); err != nil {
 			fmt.Println(err)
 			return
 		}
@@ -787,55 +485,8 @@ func commandHelp() string {
 	return `
 Commands:
     run            run web panel
-    migrate        migrate from other/old x-ui
     migrate-db     SQLite <-> .dump (--dump/--restore) or copy into PostgreSQL (--dsn)
-    encrypt-tokens encrypt node bearer tokens with the configured active key
     setting        set settings
-    install-awg-kernel
-                   build and install the AmneziaWG kernel module (required for
-                   an AmneziaWG inbound's kernel mode)
+    cert           set or reset the panel certificate
 `
-}
-
-//go:embed scripts/install-amneziawg-kernel.sh
-var installAwgKernelScript []byte
-
-// installAmneziaWGKernelModule runs the bundled module installer.
-// It needs a terminal for its apt and DKMS build output.
-func installAmneziaWGKernelModule() {
-	if runtime.GOOS != "linux" {
-		fmt.Println("the AmneziaWG kernel module is Linux-only")
-		return
-	}
-	if os.Geteuid() != 0 {
-		exe, err := os.Executable()
-		if err != nil || exe == "" {
-			exe = "/usr/local/x-ui/x-ui"
-		}
-		fmt.Println("run as root: sudo " + exe + " install-awg-kernel")
-		return
-	}
-
-	f, err := os.CreateTemp("", "install-amneziawg-kernel-*.sh")
-	if err != nil {
-		fmt.Println("could not stage the installer:", err)
-		return
-	}
-	defer os.Remove(f.Name())
-	if _, err := f.Write(installAwgKernelScript); err != nil {
-		f.Close()
-		fmt.Println("could not write the installer:", err)
-		return
-	}
-	f.Close()
-
-	// No timeout: an apt+dkms build legitimately runs for minutes.
-	cmd := exec.CommandContext(context.Background(), "bash", f.Name())
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	cmd.Stdin = os.Stdin
-	if err := cmd.Run(); err != nil {
-		fmt.Println("install failed:", err)
-		os.Exit(1)
-	}
 }

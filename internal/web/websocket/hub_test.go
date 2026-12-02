@@ -9,11 +9,11 @@ import (
 
 	"github.com/op/go-logging"
 
-	xuilogger "github.com/mhsanaei/3x-ui/v3/internal/logger"
+	xuilogger "z-ui/internal/logger"
 )
 
 func TestMain(m *testing.M) {
-	_ = os.Setenv("XUI_LOG_FOLDER", os.TempDir())
+	_ = os.Setenv("ZUI_LOG_FOLDER", os.TempDir())
 	xuilogger.InitLogger(logging.ERROR)
 	os.Exit(m.Run())
 }
@@ -97,11 +97,11 @@ func TestHub_BroadcastDeliversToClient(t *testing.T) {
 		t.Fatal("timed out waiting for status broadcast to reach client")
 	}
 
-	for _, source := range []string{"tuic", "xray"} {
-		h.Broadcast(MessageTypeTraffic, map[string]string{"source": source})
+	for _, source := range []string{"queue", "plan"} {
+		h.Broadcast(MessageTypeFleet, map[string]string{"source": source})
 	}
 
-	for _, wantSource := range []string{"tuic", "xray"} {
+	for _, wantSource := range []string{"queue", "plan"} {
 		select {
 		case raw := <-c.Send:
 			var message struct {
@@ -111,8 +111,8 @@ func TestHub_BroadcastDeliversToClient(t *testing.T) {
 			if err := json.Unmarshal(raw, &message); err != nil {
 				t.Fatalf("traffic event is not valid JSON: %v", err)
 			}
-			if message.Type != MessageTypeTraffic {
-				t.Fatalf("message type = %q, want %q", message.Type, MessageTypeTraffic)
+			if message.Type != MessageTypeFleet {
+				t.Fatalf("message type = %q, want %q", message.Type, MessageTypeFleet)
 			}
 			if got := message.Payload["source"]; got != wantSource {
 				t.Fatalf("traffic source = %q, want %q", got, wantSource)
@@ -180,14 +180,14 @@ func TestHub_ShouldThrottle(t *testing.T) {
 		t.Fatal("non-gated message type should never throttle on second call")
 	}
 
-	if h.shouldThrottle(MessageTypeInbounds) {
+	if h.shouldThrottle(MessageTypeProxies) {
 		t.Fatal("first call for gated type should not throttle")
 	}
-	if !h.shouldThrottle(MessageTypeInbounds) {
+	if !h.shouldThrottle(MessageTypeProxies) {
 		t.Fatal("immediate second call for gated type should throttle")
 	}
 	for i := range 2 {
-		if h.shouldThrottle(MessageTypeTraffic) {
+		if h.shouldThrottle(MessageTypeFleet) {
 			t.Fatalf("traffic event %d must not be throttled", i+1)
 		}
 	}
@@ -197,10 +197,10 @@ func TestHub_ShouldThrottle_DistinctTypesIndependent(t *testing.T) {
 	h := NewHub()
 	defer h.Stop()
 
-	if h.shouldThrottle(MessageTypeInbounds) {
+	if h.shouldThrottle(MessageTypeProxies) {
 		t.Fatal("first Inbounds call should not throttle")
 	}
-	if h.shouldThrottle(MessageTypeOutbounds) {
+	if h.shouldThrottle(MessageTypeGroups) {
 		t.Fatal("first Outbounds call should not throttle even after Inbounds")
 	}
 }
