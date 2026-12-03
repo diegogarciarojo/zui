@@ -3,16 +3,16 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/OWNER/z-ui/releases"><img src="https://img.shields.io/github/v/release/OWNER/z-ui" alt="Release"></a>
-  <a href="https://github.com/OWNER/z-ui/actions"><img src="https://img.shields.io/github/actions/workflow/status/OWNER/z-ui/release.yml.svg" alt="Build"></a>
-  <a href="#"><img src="https://img.shields.io/github/go-mod/go-version/OWNER/z-ui.svg" alt="GO Version"></a>
-  <a href="https://github.com/OWNER/z-ui/releases/latest"><img src="https://img.shields.io/github/downloads/OWNER/z-ui/total.svg" alt="Downloads"></a>
+  <a href="https://github.com/diegogarciarojo/zui/releases"><img src="https://img.shields.io/github/v/release/diegogarciarojo/zui" alt="Release"></a>
+  <a href="https://github.com/diegogarciarojo/zui/actions"><img src="https://img.shields.io/github/actions/workflow/status/diegogarciarojo/zui/release.yml.svg" alt="Build"></a>
+  <a href="#"><img src="https://img.shields.io/github/go-mod/go-version/diegogarciarojo/zui.svg" alt="GO Version"></a>
+  <a href="https://github.com/diegogarciarojo/zui/releases/latest"><img src="https://img.shields.io/github/downloads/diegogarciarojo/zui/total.svg" alt="Downloads"></a>
   <a href="https://www.gnu.org/licenses/gpl-3.0.en.html"><img src="https://img.shields.io/badge/license-GPL%20V3-blue.svg?longCache=true" alt="License"></a>
 </p>
 
 **Z-UI** es un panel web de código abierto para administrar una flota de proxies
 [ZenithProxy](https://github.com/rfresh2/ZenithProxy) desde un solo lugar. Cada proxy se enlaza al panel con el plugin
-**[Z-LK](https://github.com/OWNER/z-lk)** y, a partir de ahí, todo lo que harías por Discord se hace desde el panel:
+**[Z-LK](https://github.com/diegogarciarojo/zlk)** y, a partir de ahí, todo lo que harías por Discord se hace desde el panel:
 ver el estado, ejecutar comandos y repartir las conexiones con **betterWaking** para que cada cuenta juegue el máximo
 tiempo posible.
 
@@ -51,19 +51,19 @@ menú de terminal) y sustituye todo lo relacionado con VPN/Xray por la gestión 
 ## Inicio rápido
 
 ```bash
-bash <(curl -Ls https://raw.githubusercontent.com/OWNER/z-ui/main/install.sh)
+bash <(curl -Ls https://raw.githubusercontent.com/diegogarciarojo/zui/main/install.sh)
 ```
 
 Para instalar una versión concreta, añade su etiqueta (p. ej. `v0.1.0`):
 
 ```bash
-bash <(curl -Ls https://raw.githubusercontent.com/OWNER/z-ui/main/install.sh) v0.1.0
+bash <(curl -Ls https://raw.githubusercontent.com/diegogarciarojo/zui/main/install.sh) v0.1.0
 ```
 
 Para instalar la build de desarrollo (pre-release por commit de `main`, no estable), usa `dev-latest`:
 
 ```bash
-bash <(curl -Ls https://raw.githubusercontent.com/OWNER/z-ui/main/install.sh) dev-latest
+bash <(curl -Ls https://raw.githubusercontent.com/diegogarciarojo/zui/main/install.sh) dev-latest
 ```
 
 Durante la instalación se generan un usuario, una contraseña y una ruta de acceso aleatorios. Al terminar, ejecuta
@@ -82,7 +82,7 @@ Variables opcionales: `ZUI_USERNAME`, `ZUI_PASSWORD`, `ZUI_PANEL_PORT`, `ZUI_WEB
 
 ## Enlazar los proxies (Z-LK)
 
-1. Instala el plugin [Z-LK](https://github.com/OWNER/z-lk) en cada ZenithProxy (canal `java`): copia el `.jar` en
+1. Instala el plugin [Z-LK](https://github.com/diegogarciarojo/zlk) en cada ZenithProxy (canal `java`): copia el `.jar` en
    `plugins/` y reinicia.
 2. En Z-UI abre **Proxies → Zenlace**, elige la validez del token y pulsa **Generar**.
 3. En cada proxy (Discord, terminal o in-game) ejecuta:
@@ -187,7 +187,7 @@ La lista completa y comentada está en [`.env.example`](.env.example).
 
 ## Usar tu propio repositorio
 
-El código usa el marcador `OWNER/z-ui` para las URLs de instalación y actualización. Antes de publicar, sustitúyelo
+El código usa el marcador `diegogarciarojo/zui` para las URLs de instalación y actualización. Antes de publicar, sustitúyelo
 por tu repositorio:
 
 ```bash

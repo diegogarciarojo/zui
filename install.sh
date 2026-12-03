@@ -1685,13 +1685,13 @@ _install_zui_service_unit() {
 # fails with "Failed to fetch z-ui version"), and falls back to the API.
 resolve_latest_tag() {
     local url tag
-    url=$(curl -sSLI -o /dev/null -w '%{url_effective}' --retry 5 --retry-delay 3 --connect-timeout 15 --max-time 60 "https://github.com/OWNER/z-ui/releases/latest" 2>/dev/null)
+    url=$(curl -sSLI -o /dev/null -w '%{url_effective}' --retry 5 --retry-delay 3 --connect-timeout 15 --max-time 60 "https://github.com/diegogarciarojo/zui/releases/latest" 2>/dev/null)
     tag=${url##*/tag/}
     if [[ "$tag" != "$url" && -n "$tag" && "$tag" != "latest" ]]; then
         echo "$tag"
         return 0
     fi
-    curl -Ls --retry 5 --retry-delay 3 --connect-timeout 15 --max-time 60 "https://api.github.com/repos/OWNER/z-ui/releases/latest" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/'
+    curl -Ls --retry 5 --retry-delay 3 --connect-timeout 15 --max-time 60 "https://api.github.com/repos/diegogarciarojo/zui/releases/latest" | grep '"tag_name":' | sed -E 's/.*"([^"]+)".*/\1/'
 }
 
 # Releases publish <asset>.sha256 next to each archive. A mismatch or a failed
@@ -1730,7 +1730,7 @@ require_repo_files() {
     shift
     [[ "${ref}" == "main" ]] && return 0
     for name in "$@"; do
-        status=$(curl -sIL --retry 3 --connect-timeout 15 -o /dev/null -w '%{http_code}' "https://raw.githubusercontent.com/OWNER/z-ui/${ref}/${name}")
+        status=$(curl -sIL --retry 3 --connect-timeout 15 -o /dev/null -w '%{http_code}' "https://raw.githubusercontent.com/diegogarciarojo/zui/${ref}/${name}")
         if [[ "${status}" != "200" ]]; then
             echo -e "${red}${name} is not available for ${ref} (HTTP ${status})${plain}"
             echo -e "${red}Install a release that ships it, or 'dev' for the rolling build. Your existing installation has not been touched.${plain}"
@@ -1751,7 +1751,7 @@ install_z-ui() {
             exit 1
         fi
         echo -e "Got z-ui latest version: ${tag_version}, beginning the installation..."
-        curl -fLR --retry 5 --retry-delay 3 --connect-timeout 15 --speed-limit 1 --speed-time 300 -o ${zui_folder}-linux-$(arch).tar.gz https://github.com/OWNER/z-ui/releases/download/${tag_version}/z-ui-linux-$(arch).tar.gz
+        curl -fLR --retry 5 --retry-delay 3 --connect-timeout 15 --speed-limit 1 --speed-time 300 -o ${zui_folder}-linux-$(arch).tar.gz https://github.com/diegogarciarojo/zui/releases/download/${tag_version}/z-ui-linux-$(arch).tar.gz
         if [[ $? -ne 0 ]]; then
             echo -e "${red}Downloading z-ui failed, please be sure that your server can access GitHub ${plain}"
             exit 1
@@ -1761,7 +1761,7 @@ install_z-ui() {
             echo -e "${red}Downloaded z-ui release archive is empty${plain}"
             exit 1
         fi
-        verify_release_checksum "https://github.com/OWNER/z-ui/releases/download/${tag_version}/z-ui-linux-$(arch).tar.gz" "${zui_folder}-linux-$(arch).tar.gz"
+        verify_release_checksum "https://github.com/diegogarciarojo/zui/releases/download/${tag_version}/z-ui-linux-$(arch).tar.gz" "${zui_folder}-linux-$(arch).tar.gz"
     else
         tag_version=$1
         # The rolling dev channel ships under a fixed, non-semver tag that is
@@ -1780,7 +1780,7 @@ install_z-ui() {
             fi
         fi
 
-        url="https://github.com/OWNER/z-ui/releases/download/${tag_version}/z-ui-linux-$(arch).tar.gz"
+        url="https://github.com/diegogarciarojo/zui/releases/download/${tag_version}/z-ui-linux-$(arch).tar.gz"
         echo -e "Beginning to install z-ui ${tag_version}"
         curl -fLR --retry 5 --retry-delay 3 --connect-timeout 15 --speed-limit 1 --speed-time 300 -o ${zui_folder}-linux-$(arch).tar.gz ${url}
         if [[ $? -ne 0 ]]; then
@@ -1807,7 +1807,7 @@ install_z-ui() {
     require_repo_files "${script_ref}" "${required_files[@]}"
     local zui_script_temp="/usr/bin/z-ui-temp.$$"
     rm -f "${zui_script_temp}"
-    curl -fLRo "${zui_script_temp}" "https://raw.githubusercontent.com/OWNER/z-ui/${script_ref}/z-ui.sh"
+    curl -fLRo "${zui_script_temp}" "https://raw.githubusercontent.com/diegogarciarojo/zui/${script_ref}/z-ui.sh"
     if [[ $? -ne 0 ]]; then
         rm -f "${zui_script_temp}"
         echo -e "${red}Failed to download z-ui.sh${plain}"
@@ -1876,7 +1876,7 @@ install_z-ui() {
     if [[ $release == "alpine" ]]; then
         zui_rc_temp="/etc/init.d/z-ui.tmp.$$"
         rm -f "${zui_rc_temp}"
-        curl -fLRo "${zui_rc_temp}" "https://raw.githubusercontent.com/OWNER/z-ui/${script_ref}/z-ui.rc"
+        curl -fLRo "${zui_rc_temp}" "https://raw.githubusercontent.com/diegogarciarojo/zui/${script_ref}/z-ui.rc"
         if [[ $? -ne 0 ]]; then
             rm -f "${zui_rc_temp}"
             echo -e "${red}Failed to download z-ui.rc${plain}"
@@ -1941,13 +1941,13 @@ install_z-ui() {
             echo -e "${yellow}Service files not found in tar.gz, downloading from GitHub...${plain}"
             case "${release}" in
                 ubuntu | debian | armbian)
-                    service_unit_url="https://raw.githubusercontent.com/OWNER/z-ui/${script_ref}/z-ui.service.debian"
+                    service_unit_url="https://raw.githubusercontent.com/diegogarciarojo/zui/${script_ref}/z-ui.service.debian"
                     ;;
                 arch | manjaro | parch)
-                    service_unit_url="https://raw.githubusercontent.com/OWNER/z-ui/${script_ref}/z-ui.service.arch"
+                    service_unit_url="https://raw.githubusercontent.com/diegogarciarojo/zui/${script_ref}/z-ui.service.arch"
                     ;;
                 *)
-                    service_unit_url="https://raw.githubusercontent.com/OWNER/z-ui/${script_ref}/z-ui.service.rhel"
+                    service_unit_url="https://raw.githubusercontent.com/diegogarciarojo/zui/${script_ref}/z-ui.service.rhel"
                     ;;
             esac
 

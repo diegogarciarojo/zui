@@ -1,0 +1,43 @@
+name: Install test
+
+# Runs the public one-line install command on a clean Ubuntu runner, exactly as
+# a user would, and checks that the panel service comes up and answers.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Install with the published command
+        run: |
+          sudo env ZUI_NONINTERACTIVE=1 bash -c \
+            'bash <(curl -Ls https://raw.githubusercontent.com/${{ github.repository }}/main/install.sh)' </dev/null
+
+      - name: Service is running
+        run: sudo systemctl is-active z-ui
+
+      - name: Panel answers over HTTP
+        run: |
+          sudo bash -c '
+            . /etc/z-ui/install-result.env
+            url="http://127.0.0.1:${ZUI_PANEL_PORT}/${ZUI_WEB_BASE_PATH#/}"
+            for i in $(seq 1 20); do
+              code=$(curl -sL -o /tmp/page.html -w "%{http_code}" "$url" || true)
+              [ "$code" = "200" ] && break
+              sleep 2
+            done
+            echo "HTTP $code"
+            [ "$code" = "200" ] && grep -qi "<html" /tmp/page.html'
+
+      - name: z-ui CLI works
+        run: |
+          sudo z-ui settings </dev/null || true
+          sudo /usr/local/z-ui/z-ui -v
+
+      - name: Logs on failure
+        if: failure()
+        run: sudo journalctl -u z-ui --no-pager -n 100 || true

@@ -31,7 +31,7 @@ var (
 
 // Repo is the GitHub "owner/name" the panel updates from; tools/set-repo.sh or
 // `-ldflags -X z-ui/internal/config.Repo=...` set it.
-var Repo = "OWNER/z-ui"
+var Repo = "diegogarciarojo/zui"
 
 // LogLevel represents the logging level for the application.
 type LogLevel string

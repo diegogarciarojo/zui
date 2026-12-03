@@ -127,7 +127,7 @@ before_show_menu() {
 }
 
 install() {
-    bash <(curl -Ls https://raw.githubusercontent.com/OWNER/z-ui/main/install.sh)
+    bash <(curl -Ls https://raw.githubusercontent.com/diegogarciarojo/zui/main/install.sh)
     if [[ $? == 0 ]]; then
         if [[ $# == 0 ]]; then
             start
@@ -146,7 +146,7 @@ update() {
         fi
         return 0
     fi
-    bash <(curl -Ls https://raw.githubusercontent.com/OWNER/z-ui/main/update.sh)
+    bash <(curl -Ls https://raw.githubusercontent.com/diegogarciarojo/zui/main/update.sh)
     if [[ $? == 0 ]]; then
         LOGI "Update is complete, Panel has automatically restarted "
         before_show_menu
@@ -164,7 +164,7 @@ update_dev() {
     fi
     # ZUI_UPDATE_TAG tells update.sh to install the dev-latest pre-release
     # instead of the latest stable tag.
-    ZUI_UPDATE_TAG="dev-latest" bash <(curl -Ls https://raw.githubusercontent.com/OWNER/z-ui/main/update.sh)
+    ZUI_UPDATE_TAG="dev-latest" bash <(curl -Ls https://raw.githubusercontent.com/diegogarciarojo/zui/main/update.sh)
     if [[ $? == 0 ]]; then
         LOGI "Dev update is complete, Panel has automatically restarted "
         before_show_menu
@@ -211,11 +211,11 @@ replace_zui_script() {
 installed_script_url() {
     local ver
     ver=$("${zui_folder}/z-ui" -v 2> /dev/null | tr -d '[:space:]')
-    if [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && curl -fsIL -o /dev/null "https://raw.githubusercontent.com/OWNER/z-ui/v${ver}/z-ui.sh"; then
-        echo "https://raw.githubusercontent.com/OWNER/z-ui/v${ver}/z-ui.sh"
+    if [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && curl -fsIL -o /dev/null "https://raw.githubusercontent.com/diegogarciarojo/zui/v${ver}/z-ui.sh"; then
+        echo "https://raw.githubusercontent.com/diegogarciarojo/zui/v${ver}/z-ui.sh"
     else
         echo -e "${yellow}No z-ui.sh published for the installed version (${ver:-unknown}), using main${plain}" >&2
-        echo "https://raw.githubusercontent.com/OWNER/z-ui/main/z-ui.sh"
+        echo "https://raw.githubusercontent.com/diegogarciarojo/zui/main/z-ui.sh"
     fi
 }
 
@@ -249,7 +249,7 @@ legacy_version() {
         exit 1
     fi
     # Use the entered panel version in the download link
-    install_command="bash <(curl -Ls "https://raw.githubusercontent.com/OWNER/z-ui/v$tag_version/install.sh") v$tag_version"
+    install_command="bash <(curl -Ls "https://raw.githubusercontent.com/diegogarciarojo/zui/v$tag_version/install.sh") v$tag_version"
 
     echo "Downloading and installing panel version $tag_version..."
     eval $install_command
@@ -320,7 +320,7 @@ uninstall() {
     echo ""
     echo -e "Uninstalled Successfully.\n"
     echo "If you need to install this panel again, you can use below command:"
-    echo -e "${green}bash <(curl -Ls https://raw.githubusercontent.com/OWNER/z-ui/main/install.sh)${plain}"
+    echo -e "${green}bash <(curl -Ls https://raw.githubusercontent.com/diegogarciarojo/zui/main/install.sh)${plain}"
     echo ""
     # Trap the SIGTERM signal
     trap delete_script SIGTERM
