@@ -401,6 +401,14 @@ func (b *BwService) OnEvent(e zenlace.Event) {
 	}
 }
 
+// unixOrZero keeps "never happened" as 0: Go's zero time is year 1, which the UI would render as a date.
+func unixOrZero(t time.Time) int64 {
+	if t.IsZero() {
+		return 0
+	}
+	return t.Unix()
+}
+
 func (b *BwService) Status() BwStatus {
 	now := time.Now()
 	on, cfg := b.GeneralConfig()
@@ -408,8 +416,8 @@ func (b *BwService) Status() BwStatus {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	st := BwStatus{Enabled: on, Config: cfg, TimeZone: b.settings.GetZenithTimeZone().String(), Model: mv,
-		StormUntil: b.storm.Until().Unix(), PauseUntil: b.pauseUntil.Unix(), StartedAt: b.started.Unix(),
-		LastTick: b.lastTick.Unix(), LastError: VC.Snapshot().LastError}
+		StormUntil: unixOrZero(b.storm.Until()), PauseUntil: unixOrZero(b.pauseUntil), StartedAt: unixOrZero(b.started),
+		LastTick: unixOrZero(b.lastTick), LastError: VC.Snapshot().LastError}
 	for _, pv := range b.plans {
 		st.Plans = append(st.Plans, pv)
 	}
