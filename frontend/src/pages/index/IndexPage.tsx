@@ -1,16 +1,18 @@
 import { lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { useNavigate } from 'react-router';
+import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import { Button, ConfigProvider, Layout, Modal, Result, Spin, message } from 'antd';
+import { Button, ConfigProvider, Layout, Result, Spin, message } from 'antd';
 import {
-  CopyOutlined,
-  CloudDownloadOutlined,
   DashboardOutlined,
   DatabaseOutlined,
   HddOutlined,
   SwapOutlined,
 } from '@ant-design/icons';
 
-import { HttpUtil, CPUFormatter, SizeFormatter, ClipboardManager, FileManager } from '@/utils';
+import { HttpUtil, CPUFormatter, SizeFormatter } from '@/utils';
+import { keys } from '@/api/queryKeys';
+import { useBwStatus, type BwStatus } from '@/api/fleet';
 import {
   USAGE_CRIT_COLOR,
   USAGE_CRIT_PERCENT,
@@ -22,26 +24,20 @@ import { useStatusQuery } from '@/api/queries/useStatusQuery';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import AppSidebar from '@/layouts/AppSidebar';
 import { LazyMount } from '@/components/utility';
-import SponsorSlot from '@/components/sponsor/SponsorSlot';
 import { setMessageInstance } from '@/utils/messageBus';
 import OverviewActionBar from './OverviewActionBar';
 import VitalTile from './VitalTile';
 import ThroughputCard from './ThroughputCard';
-import ConnectionsCard from './ConnectionsCard';
+import FleetCard from './FleetCard';
 import SystemStrip from './SystemStrip';
 import { mean, peak, useOverviewHistory } from './useOverviewHistory';
 import { OVERVIEW_RANGES } from './OverviewRangeSelect';
 import type { OverviewRange } from './OverviewRangeSelect';
 import type { PanelUpdateInfo } from './PanelUpdateModal';
-const JsonEditor = lazy(() => import('@/components/form/JsonEditor'));
 const PanelUpdateModal = lazy(() => import('./PanelUpdateModal'));
 const LogModal = lazy(() => import('./LogModal'));
 const BackupModal = lazy(() => import('./BackupModal'));
 const SystemHistoryModal = lazy(() => import('./SystemHistoryModal'));
-const XrayMetricsModal = lazy(() => import('./XrayMetricsModal'));
-const XrayLogModal = lazy(() => import('./XrayLogModal'));
-const AmneziaWGLogModal = lazy(() => import('./AmneziaWGLogModal'));
-const VersionModal = lazy(() => import('./VersionModal'));
 import './IndexPage.css';
 
 function metricFoot(label: string, value: string) {
@@ -72,7 +68,9 @@ export default function IndexPage() {
     setMessageInstance(messageApi);
   }, [messageApi]);
 
-  const [accessLogEnable, setAccessLogEnable] = useState(false);
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const bw = useBwStatus().data;
   const [devChannelEnable, setDevChannelEnable] = useState(false);
   const [panelUpdateInfo, setPanelUpdateInfo] = useState<PanelUpdateInfo>({
     currentVersion: '',
@@ -87,16 +85,10 @@ export default function IndexPage() {
   const [backupOpen, setBackupOpen] = useState(false);
   const [panelUpdateOpen, setPanelUpdateOpen] = useState(false);
   const [sysHistoryOpen, setSysHistoryOpen] = useState(false);
-  const [xrayMetricsOpen, setXrayMetricsOpen] = useState(false);
-  const [xrayLogsOpen, setXrayLogsOpen] = useState(false);
-  const [amneziawgLogsOpen, setAmneziawgLogsOpen] = useState(false);
-  const [versionOpen, setVersionOpen] = useState(false);
-  const [configTextOpen, setConfigTextOpen] = useState(false);
-  const [configText, setConfigText] = useState('');
   const [loading, setLoading] = useState(false);
   const [loadingTip, setLoadingTip] = useState(t('loading'));
 
-  const historyRangeKey = '3x-ui:overview-range:' + (basePath || '/');
+  const historyRangeKey = 'z-ui:overview-range:' + (basePath || '/');
   const [historyRange, setHistoryRange] = useState(() => readHistoryRange(historyRangeKey));
   const changeHistoryRange = (range: OverviewRange) => {
     setHistoryRange(range);
@@ -109,14 +101,11 @@ export default function IndexPage() {
   const history = useOverviewHistory(status, fetched && !fetchError, historyRange);
 
   useEffect(() => {
-    HttpUtil.post<{ accessLogEnable?: boolean; devChannelEnable?: boolean }>(
-      '/panel/api/setting/defaultSettings',
-    ).then((msg) => {
-      if (msg?.success && msg.obj) {
-        setAccessLogEnable(!!msg.obj.accessLogEnable);
-        setDevChannelEnable(!!msg.obj.devChannelEnable);
-      }
-    });
+    HttpUtil.post<{ devChannelEnable?: boolean }>('/panel/api/setting/defaultSettings').then(
+      (msg) => {
+        if (msg?.success && msg.obj) setDevChannelEnable(!!msg.obj.devChannelEnable);
+      },
+    );
     HttpUtil.get<PanelUpdateInfo>('/panel/api/server/getPanelUpdateInfo').then((msg) => {
       if (msg?.success && msg.obj) setPanelUpdateInfo(msg.obj);
     });
@@ -132,15 +121,13 @@ export default function IndexPage() {
     if (tip) setLoadingTip(tip);
   }, []);
 
-  const stopXray = useCallback(async () => {
-    await HttpUtil.post('/panel/api/server/stopXrayService');
-    await refresh();
-  }, [refresh]);
-
-  const restartXray = useCallback(async () => {
-    await HttpUtil.post('/panel/api/server/restartXrayService');
-    await refresh();
-  }, [refresh]);
+  const runPlanner = useCallback(async () => {
+    const msg = await HttpUtil.post<BwStatus>('/panel/api/bw/tick', undefined, { silent: true });
+    if (msg?.success && msg.obj) {
+      queryClient.setQueryData(keys.bw.status(), msg.obj);
+      messageApi.success(t('pages.index.plannerRan'));
+    }
+  }, [queryClient, messageApi, t]);
 
   async function handleChannelChange(dev: boolean) {
     const res = await HttpUtil.post('/panel/api/server/setUpdateChannel', { dev });
@@ -148,27 +135,6 @@ export default function IndexPage() {
     setDevChannelEnable(dev);
     const msg = await HttpUtil.get<PanelUpdateInfo>('/panel/api/server/getPanelUpdateInfo');
     if (msg?.success && msg.obj) setPanelUpdateInfo(msg.obj);
-  }
-
-  async function openConfig() {
-    setLoading(true);
-    try {
-      const msg = await HttpUtil.get('/panel/api/server/getConfigJson');
-      if (!msg?.success) return;
-      setConfigText(JSON.stringify(msg.obj, null, 2));
-      setConfigTextOpen(true);
-    } finally {
-      setLoading(false);
-    }
-  }
-
-  async function copyConfig() {
-    const ok = await ClipboardManager.copyText(configText || '');
-    if (ok) messageApi.success(t('copied'));
-  }
-
-  function downloadConfig() {
-    FileManager.downloadTextFile(configText, 'config.json');
   }
 
   const pageClass = `index-page ${isDark ? 'is-dark' : ''} ${isUltra ? 'is-ultra' : ''}`.trim();
@@ -226,28 +192,20 @@ export default function IndexPage() {
               ) : (
                 <div className="ov-page">
                   <OverviewActionBar
-                    status={status}
+                    bw={bw}
                     isMobile={isMobile}
-                    accessLogEnable={accessLogEnable}
                     panelVersion={displayVersion}
                     latestVersion={panelUpdateInfo.latestVersion}
                     updateAvailable={panelUpdateInfo.updateAvailable}
                     historyRange={historyRange}
                     onHistoryRangeChange={changeHistoryRange}
-                    onStopXray={stopXray}
-                    onRestartXray={restartXray}
+                    onRunPlanner={runPlanner}
+                    onOpenBetterWaking={() => navigate('/betterwaking')}
                     onOpenLogs={() => setLogsOpen(true)}
-                    onOpenXrayLogs={() => setXrayLogsOpen(true)}
-                    onOpenAmneziaWGLogs={() => setAmneziawgLogsOpen(true)}
-                    onOpenConfig={openConfig}
                     onOpenBackup={() => setBackupOpen(true)}
                     onOpenSystemHistory={() => setSysHistoryOpen(true)}
-                    onOpenXrayMetrics={() => setXrayMetricsOpen(true)}
                     onOpenPanelUpdate={() => setPanelUpdateOpen(true)}
-                    onOpenVersionSwitch={() => setVersionOpen(true)}
                   />
-
-                  <SponsorSlot slot="dashboard" />
 
                   {health && (
                     <div className="ov-health" style={{ color: health.color }}>
@@ -343,10 +301,10 @@ export default function IndexPage() {
                       labels={history.labels}
                       isMobile={isMobile}
                     />
-                    <ConnectionsCard
+                    <FleetCard
                       status={status}
-                      tcp={history.series.tcpCount}
-                      udp={history.series.udpCount}
+                      linked={history.series.linked}
+                      online={history.series.online}
                       labels={history.labels}
                       isMobile={isMobile}
                     />
@@ -390,60 +348,6 @@ export default function IndexPage() {
             status={status}
             onClose={() => setSysHistoryOpen(false)}
           />
-        </LazyMount>
-        <LazyMount when={xrayMetricsOpen}>
-          <XrayMetricsModal open={xrayMetricsOpen} onClose={() => setXrayMetricsOpen(false)} />
-        </LazyMount>
-        <LazyMount when={xrayLogsOpen}>
-          <XrayLogModal open={xrayLogsOpen} onClose={() => setXrayLogsOpen(false)} />
-        </LazyMount>
-        <LazyMount when={amneziawgLogsOpen}>
-          <AmneziaWGLogModal open={amneziawgLogsOpen} onClose={() => setAmneziawgLogsOpen(false)} />
-        </LazyMount>
-        <LazyMount when={versionOpen}>
-          <VersionModal
-            open={versionOpen}
-            status={status}
-            onClose={() => setVersionOpen(false)}
-            onBusy={setBusy}
-          />
-        </LazyMount>
-
-        <LazyMount when={configTextOpen}>
-          <Modal
-            open={configTextOpen}
-            title={t('pages.index.config')}
-            width={isMobile ? '100%' : 900}
-            style={isMobile ? { top: 20, maxWidth: 'calc(100vw - 16px)' } : { top: 20 }}
-            onCancel={() => setConfigTextOpen(false)}
-            footer={[
-              <Button
-                key="download"
-                onClick={downloadConfig}
-                size={isMobile ? 'small' : 'middle'}
-                icon={<CloudDownloadOutlined aria-hidden />}
-              >
-                {isMobile ? 'Download' : 'config.json'}
-              </Button>,
-              <Button
-                key="copy"
-                type="primary"
-                onClick={copyConfig}
-                size={isMobile ? 'small' : 'middle'}
-                icon={<CopyOutlined aria-hidden />}
-              >
-                Copy
-              </Button>,
-            ]}
-          >
-            <JsonEditor
-              value={configText}
-              onChange={setConfigText}
-              minHeight={isMobile ? '300px' : 'calc(100vh - 220px)'}
-              maxHeight={isMobile ? '70vh' : 'calc(100vh - 220px)'}
-              readOnly
-            />
-          </Modal>
         </LazyMount>
       </Layout>
     </ConfigProvider>

@@ -1,30 +1,20 @@
 import { lazy } from 'react';
 import type { ComponentType } from 'react';
 import {
-  ApiOutlined,
-  ClusterOutlined,
-  CrownOutlined,
+  CodeOutlined,
   DashboardOutlined,
-  ExportOutlined,
-  GlobalOutlined,
-  ImportOutlined,
+  FieldTimeOutlined,
   SettingOutlined,
-  SwapOutlined,
   TagsOutlined,
   TeamOutlined,
-  ToolOutlined,
 } from '@ant-design/icons';
 
 const IndexPage = lazy(() => import('@/pages/index/IndexPage'));
-const InboundsPage = lazy(() => import('@/pages/inbounds/InboundsPage'));
-const ClientsPage = lazy(() => import('@/pages/clients/ClientsPage'));
+const ProxiesPage = lazy(() => import('@/pages/proxies/ProxiesPage'));
 const GroupsPage = lazy(() => import('@/pages/groups/GroupsPage'));
-const NodesPage = lazy(() => import('@/pages/nodes/NodesPage'));
-const HostsPage = lazy(() => import('@/pages/hosts/HostsPage'));
+const BetterWakingPage = lazy(() => import('@/pages/betterwaking/BetterWakingPage'));
+const ZenithPage = lazy(() => import('@/pages/zenith/ZenithPage'));
 const SettingsPage = lazy(() => import('@/pages/settings/SettingsPage'));
-const XrayPage = lazy(() => import('@/pages/xray/XrayPage'));
-const ApiDocsPage = lazy(() => import('@/pages/api-docs/ApiDocsPage'));
-const SponsorsPage = lazy(() => import('@/pages/sponsors/SponsorsPage'));
 
 export interface PanelRoute {
   path: string;
@@ -37,17 +27,16 @@ export interface PanelRoute {
 // page cannot go missing from one of them.
 export const PANEL_ROUTES: PanelRoute[] = [
   { path: '/', titleKey: 'menu.dashboard', icon: DashboardOutlined, component: IndexPage },
-  { path: '/inbounds', titleKey: 'menu.inbounds', icon: ImportOutlined, component: InboundsPage },
-  { path: '/clients', titleKey: 'menu.clients', icon: TeamOutlined, component: ClientsPage },
+  { path: '/proxies', titleKey: 'menu.proxies', icon: TeamOutlined, component: ProxiesPage },
   { path: '/groups', titleKey: 'menu.groups', icon: TagsOutlined, component: GroupsPage },
-  { path: '/nodes', titleKey: 'menu.nodes', icon: ClusterOutlined, component: NodesPage },
-  { path: '/hosts', titleKey: 'menu.hosts', icon: GlobalOutlined, component: HostsPage },
-  { path: '/outbound', titleKey: 'menu.outbounds', icon: ExportOutlined, component: XrayPage },
-  { path: '/routing', titleKey: 'menu.routing', icon: SwapOutlined, component: XrayPage },
+  {
+    path: '/betterwaking',
+    titleKey: 'menu.betterwaking',
+    icon: FieldTimeOutlined,
+    component: BetterWakingPage,
+  },
+  { path: '/zenith', titleKey: 'menu.zenith', icon: CodeOutlined, component: ZenithPage },
   { path: '/settings', titleKey: 'menu.settings', icon: SettingOutlined, component: SettingsPage },
-  { path: '/xray', titleKey: 'menu.xray', icon: ToolOutlined, component: XrayPage },
-  { path: '/api-docs', titleKey: 'menu.apiDocs', icon: ApiOutlined, component: ApiDocsPage },
-  { path: '/sponsors', titleKey: 'menu.sponsors', icon: CrownOutlined, component: SponsorsPage },
 ];
 
 export const PANEL_ROUTE_PATHS = PANEL_ROUTES.map((route) => route.path);

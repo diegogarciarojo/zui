@@ -31,7 +31,7 @@ export default function SystemStrip({ status, showIp, onToggleIp }: SystemStripP
           </div>
           <div className="ov-strip-split">
             <div>
-              <div className="ov-strip-sub">Xray</div>
+              <div className="ov-strip-sub">Z-UI</div>
               <div className="ov-strip-value">
                 {TimeFormatter.formatSecond(status.appStats.uptime)}
               </div>

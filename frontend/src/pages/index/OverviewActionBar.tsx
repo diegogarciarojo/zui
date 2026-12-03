@@ -1,46 +1,35 @@
 import { Fragment } from 'react';
 import type { ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Modal, Tag, Tooltip } from 'antd';
+import { Button, Tag, Tooltip } from 'antd';
 import {
-  ApiOutlined,
-  ArrowUpOutlined,
   AreaChartOutlined,
   BarsOutlined,
   CloudDownloadOutlined,
   CloudServerOutlined,
-  ControlOutlined,
-  FileTextOutlined,
+  FieldTimeOutlined,
   PlayCircleOutlined,
-  PoweroffOutlined,
-  ReloadOutlined,
 } from '@ant-design/icons';
 
 import { formatPanelVersion } from '@/lib/panel-version';
 import { activateOnKey } from '@/utils/a11y';
-import type { Status } from '@/models/status';
+import type { BwStatus } from '@/api/fleet';
 import OverviewRangeSelect, { type OverviewRange } from './OverviewRangeSelect';
 
 interface OverviewActionBarProps {
-  status: Status;
+  bw: BwStatus | undefined;
   isMobile: boolean;
-  accessLogEnable: boolean;
   panelVersion: string;
   latestVersion: string;
   updateAvailable: boolean;
   historyRange: OverviewRange;
   onHistoryRangeChange: (range: OverviewRange) => void;
-  onStopXray: () => void | Promise<void>;
-  onRestartXray: () => void;
+  onRunPlanner: () => void | Promise<void>;
+  onOpenBetterWaking: () => void;
   onOpenLogs: () => void;
-  onOpenXrayLogs: () => void;
-  onOpenAmneziaWGLogs: () => void;
-  onOpenConfig: () => void;
   onOpenBackup: () => void;
   onOpenSystemHistory: () => void;
-  onOpenXrayMetrics: () => void;
   onOpenPanelUpdate: () => void;
-  onOpenVersionSwitch: () => void;
 }
 
 interface BarAction {
@@ -49,71 +38,60 @@ interface BarAction {
   text: string;
   onClick: () => void;
   primary?: boolean;
-  danger?: boolean;
   disabled?: boolean;
   hint?: string;
 }
 
-const XRAY_STATE_KEYS: Record<string, string> = {
-  running: 'pages.index.xrayStatusRunning',
-  stop: 'pages.index.xrayStatusStop',
-  error: 'pages.index.xrayStatusError',
+type BwState = 'running' | 'paused' | 'off';
+
+const BW_STATE_COLORS: Record<BwState, string> = {
+  running: 'green',
+  paused: 'orange',
+  off: 'gray',
 };
 
+function bwState(bw: BwStatus | undefined): BwState {
+  if (!bw?.enabled) return 'off';
+  const now = Date.now() / 1000;
+  if (bw.stormUntil > now || bw.pauseUntil > now) return 'paused';
+  return 'running';
+}
+
 export default function OverviewActionBar({
-  status,
+  bw,
   isMobile,
-  accessLogEnable,
   panelVersion,
   latestVersion,
   updateAvailable,
   historyRange,
   onHistoryRangeChange,
-  onStopXray,
-  onRestartXray,
+  onRunPlanner,
+  onOpenBetterWaking,
   onOpenLogs,
-  onOpenXrayLogs,
-  onOpenAmneziaWGLogs,
-  onOpenConfig,
   onOpenBackup,
   onOpenSystemHistory,
-  onOpenXrayMetrics,
   onOpenPanelUpdate,
-  onOpenVersionSwitch,
 }: OverviewActionBarProps) {
   const { t } = useTranslation();
-  const [modal, modalContextHolder] = Modal.useModal();
-  const stateText = t(XRAY_STATE_KEYS[status.xray.state] ?? 'pages.index.xrayStatusUnknown');
-  const hasVersion = !!status.xray.version && status.xray.version !== 'Unknown';
+  const state = bwState(bw);
   const size = isMobile ? ('small' as const) : ('middle' as const);
-  const isStopped = status.xray.state === 'stop';
 
   const actionGroups: BarAction[][] = [
     [
       {
-        key: 'restart',
-        icon: isStopped ? <PlayCircleOutlined aria-hidden /> : <ReloadOutlined aria-hidden />,
-        text: t(isStopped ? 'pages.index.startXray' : 'pages.index.restartXray'),
-        onClick: onRestartXray,
+        key: 'tick',
+        icon: <PlayCircleOutlined aria-hidden />,
+        text: t('pages.index.runPlanner'),
+        onClick: () => void onRunPlanner(),
         primary: true,
+        disabled: state === 'off',
+        hint: state === 'off' ? t('pages.index.runPlannerOffHint') : undefined,
       },
       {
-        key: 'stop',
-        icon: <PoweroffOutlined aria-hidden />,
-        text: t('pages.index.stopXray'),
-        danger: true,
-        disabled: isStopped,
-        hint: isStopped ? t('pages.index.stopXrayDisabledHint') : undefined,
-        onClick: () =>
-          modal.confirm({
-            title: t('pages.index.stopXrayConfirmTitle'),
-            content: t('pages.index.stopXrayConfirmContent'),
-            okText: t('pages.index.stopXrayConfirmOk'),
-            okType: 'danger',
-            cancelText: t('cancel'),
-            focusable: { autoFocusButton: 'cancel' },
-            onOk: onStopXray,
-          }),
+        key: 'bw',
+        icon: <FieldTimeOutlined aria-hidden />,
+        text: t('menu.betterwaking'),
+        onClick: onOpenBetterWaking,
       },
     ],
     [
@@ -122,32 +100,6 @@ export default function OverviewActionBar({
         icon: <BarsOutlined aria-hidden />,
         text: t('pages.index.logs'),
         onClick: onOpenLogs,
-      },
-      ...(accessLogEnable
-        ? [
-            {
-              key: 'accessLogs',
-              icon: <FileTextOutlined aria-hidden />,
-              text: t('pages.index.accessLogs'),
-              onClick: onOpenXrayLogs,
-            },
-          ]
-        : []),
-      ...(status.amneziawg.configured
-        ? [
-            {
-              key: 'amneziawgLogs',
-              icon: <ApiOutlined aria-hidden />,
-              text: t('pages.index.amneziawgLogs'),
-              onClick: onOpenAmneziaWGLogs,
-            },
-          ]
-        : []),
-      {
-        key: 'config',
-        icon: <ControlOutlined aria-hidden />,
-        text: t('pages.index.config'),
-        onClick: onOpenConfig,
       },
       {
         key: 'backup',
@@ -166,36 +118,14 @@ export default function OverviewActionBar({
     ],
   ];
 
-  const statePill = (
-    <span className="ov-state" data-state={status.xray.state}>
-      <span className="ov-state-dot" style={{ color: status.xray.color }} />
-      <span>{`${t('pages.index.xrayStatus')} · ${stateText}`}</span>
-      {hasVersion && (
-        <Tooltip title={t('pages.index.xraySwitch')}>
-          <button type="button" className="ov-state-version" onClick={onOpenVersionSwitch}>
-            {`v${status.xray.version}`}
-          </button>
-        </Tooltip>
-      )}
-    </span>
-  );
-
   return (
     <div className="ov-bar">
-      {modalContextHolder}
-      {status.xray.errorMsg ? (
-        <Tooltip title={<span className="ov-error-detail">{status.xray.errorMsg}</span>}>
-          {statePill}
-        </Tooltip>
-      ) : (
-        statePill
-      )}
-
-      {status.xray.state === 'running' && status.xray.errorMsg ? (
-        <Tooltip title={<span className="ov-error-detail">{status.xray.errorMsg}</span>}>
-          <Tag color="error">{t('pages.index.xrayStatusError')}</Tag>
-        </Tooltip>
-      ) : null}
+      <Tooltip title={bw?.lastError ? <span className="ov-error-detail">{bw.lastError}</span> : undefined}>
+        <span className="ov-state" data-state={state}>
+          <span className="ov-state-dot" style={{ color: BW_STATE_COLORS[state] }} />
+          <span>{`betterWaking · ${t(`pages.index.bwState.${state}`)}`}</span>
+        </span>
+      </Tooltip>
 
       {updateAvailable ? (
         <Tag
@@ -228,7 +158,6 @@ export default function OverviewActionBar({
                   color={action.primary ? 'primary' : undefined}
                   variant={action.primary ? 'outlined' : undefined}
                   size={size}
-                  danger={action.danger}
                   disabled={action.disabled}
                   icon={action.icon}
                   aria-label={action.text}
@@ -241,15 +170,6 @@ export default function OverviewActionBar({
           </Fragment>
         ))}
         <div className="ov-bar-range">
-          <Button
-            type="text"
-            size={size}
-            icon={<ArrowUpOutlined aria-hidden />}
-            aria-label={t('pages.index.xrayMetricsTitle')}
-            onClick={onOpenXrayMetrics}
-          >
-            {isMobile ? undefined : t('pages.index.xrayMetricsTitle')}
-          </Button>
           <OverviewRangeSelect value={historyRange} onChange={onHistoryRangeChange} />
         </div>
       </div>

@@ -98,6 +98,10 @@ type Status struct {
 		Mem     uint64 `json:"mem"`
 		Uptime  uint64 `json:"uptime"`
 	} `json:"appStats"`
+	Proxies struct {
+		Linked int `json:"linked"`
+		Online int `json:"online"`
+	} `json:"proxies"`
 }
 
 // Release represents information about a software release from GitHub.
@@ -621,6 +625,7 @@ func (s *ServerService) GetStatus(lastStatus *Status) *Status {
 	}
 	status.AppStats.Threads = uint32(runtime.NumGoroutine())
 	status.AppStats.Uptime = uint64(time.Since(panelStartedAt).Seconds())
+	status.Proxies.Linked, status.Proxies.Online = zenlace.Default().Counts()
 
 	return status
 }
@@ -664,9 +669,8 @@ func (s *ServerService) AppendStatusSample(t time.Time, status *Status) {
 		systemMetrics.append("load5", t, status.Loads[1])
 		systemMetrics.append("load15", t, status.Loads[2])
 	}
-	linked, inGame := zenlace.Default().Counts()
-	systemMetrics.append("linked", t, float64(linked))
-	systemMetrics.append("online", t, float64(inGame))
+	systemMetrics.append("linked", t, float64(status.Proxies.Linked))
+	systemMetrics.append("online", t, float64(status.Proxies.Online))
 }
 
 func (s *ServerService) sampleCPUUtilization() (float64, error) {

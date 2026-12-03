@@ -5,18 +5,10 @@ import { useTranslation } from 'react-i18next';
 import { Drawer, Layout, Menu, Tooltip } from 'antd';
 import type { MenuProps } from 'antd';
 import {
-  ApartmentOutlined,
   CloseOutlined,
-  CloudServerOutlined,
-  ClusterOutlined,
-  CodeOutlined,
-  DatabaseOutlined,
   DesktopOutlined,
-  DiscordOutlined,
   GithubOutlined,
-  HeartOutlined,
   LogoutOutlined,
-  MailOutlined,
   MenuOutlined,
   MoonFilled,
   MoonOutlined,
@@ -27,46 +19,27 @@ import {
   SearchOutlined,
   SettingOutlined,
   SunOutlined,
-  TelegramFilled,
-  WechatOutlined,
 } from '@ant-design/icons';
 
 import { HttpUtil } from '@/utils';
 import { formatPanelVersion } from '@/lib/panel-version';
 import { pauseAnimationsUntilLeave, themeModeKey, useTheme } from '@/hooks/useTheme';
 import type { ThemeMode } from '@/hooks/useTheme';
-import { useAllSettings } from '@/api/queries/useAllSettings';
+import { REPO_URL } from '@/lib/repo';
 import { useCommandPalette } from '@/components/command-palette/useCommandPalette';
 import { PANEL_ROUTES } from '@/routes/panelRoutes';
 import './AppSidebar.css';
 
-const DONATE_URL = 'https://donate.sanaei.dev/';
 // The palette listens for Ctrl as well as Cmd, so the chip must not show a
 // Mac glyph to the Linux and Windows operators who are most of this panel's.
 const SHORTCUT_MODIFIER = /Mac|iPhone|iPad|iPod/.test(navigator.userAgent) ? '⌘' : 'Ctrl';
-const DOCS_URL = 'https://docs.sanaei.dev/';
-const REPO_URL = 'https://github.com/MHSanaei/3x-ui';
+const DOCS_URL = `#readme`;
 const LOGOUT_KEY = '__logout__';
 const RAIL_WIDTH = 72;
 const SIDER_WIDTH = 220;
 const SIDEBAR_PINNED_KEY = 'sidebar-pinned';
 
 let hoveredAcrossRemounts = false;
-
-function DonateButton({ ariaLabel }: { ariaLabel: string }) {
-  return (
-    <a
-      href={DONATE_URL}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="sidebar-donate"
-      aria-label={ariaLabel}
-      title={ariaLabel}
-    >
-      <HeartOutlined aria-hidden />
-    </a>
-  );
-}
 
 function DocsButton({ ariaLabel }: { ariaLabel: string }) {
   return (
@@ -160,9 +133,6 @@ export default function AppSidebar() {
   const { open: openCommandPalette } = useCommandPalette();
   const navigate = useNavigate();
   const { pathname, hash } = useLocation();
-  const { allSetting } = useAllSettings();
-  const showSubFormats = !!(allSetting.subJsonEnable || allSetting.subClashEnable);
-  const showSubBalancers = !!allSetting.subJsonEnable;
 
   const [hovered, setHovered] = useState(() => hoveredAcrossRemounts);
   const [pinned, setPinned] = useState(readSidebarPinned);
@@ -223,82 +193,18 @@ export default function AppSidebar() {
         icon: <SafetyOutlined aria-hidden />,
         label: t('pages.settings.securitySettings'),
       },
-      {
-        key: '/settings#telegram',
-        icon: <TelegramFilled aria-hidden />,
-        label: t('pages.settings.TGBotSettings'),
-      },
-      {
-        key: '/settings#email',
-        icon: <MailOutlined aria-hidden />,
-        label: t('pages.settings.emailSettings'),
-      },
-      {
-        key: '/settings#discord',
-        icon: <DiscordOutlined aria-hidden />,
-        label: t('pages.settings.discordSettings'),
-      },
-      {
-        key: '/settings#wechat',
-        icon: <WechatOutlined aria-hidden />,
-        label: t('pages.settings.wechatSettings'),
-      },
-      {
-        key: '/settings#subscription',
-        icon: <CloudServerOutlined aria-hidden />,
-        label: t('pages.settings.subSettings'),
-      },
     ];
-    if (showSubFormats) {
-      children.push({
-        key: '/settings#subscription-formats',
-        icon: <CodeOutlined aria-hidden />,
-        label: t('menu.subFormats'),
-      });
-    }
-    if (showSubBalancers) {
-      children.push({
-        key: '/settings#subscription-balancers',
-        icon: <ApartmentOutlined aria-hidden />,
-        label: t('pages.settings.subBalancers.menu'),
-      });
-    }
     return children;
-  }, [t, showSubFormats, showSubBalancers]);
-
-  const xrayChildren = useMemo<NonNullable<MenuProps['items']>>(
-    () => [
-      {
-        key: '/xray#basic',
-        icon: <SettingOutlined aria-hidden />,
-        label: t('pages.xray.basicTemplate'),
-      },
-      {
-        key: '/xray#balancer',
-        icon: <ClusterOutlined aria-hidden />,
-        label: t('pages.xray.Balancers'),
-      },
-      { key: '/xray#dns', icon: <DatabaseOutlined aria-hidden />, label: 'DNS' },
-      {
-        key: '/xray#advanced',
-        icon: <CodeOutlined aria-hidden />,
-        label: t('pages.xray.advancedTemplate'),
-      },
-    ],
-    [t],
-  );
+  }, [t]);
 
   const settingsActive = pathname === '/settings';
-  const xrayActive = pathname === '/xray';
   const selectedKey = settingsActive
     ? `/settings${hash || '#general'}`
-    : xrayActive
-      ? `/xray${hash || '#basic'}`
-      : pathname === ''
-        ? '/'
-        : pathname;
+    : pathname === ''
+      ? '/'
+      : pathname;
 
-  const openSubmenu = settingsActive ? '/settings' : xrayActive ? '/xray' : null;
+  const openSubmenu = settingsActive ? '/settings' : null;
   const [openKeys, setOpenKeys] = useState<string[]>(() => (openSubmenu ? [openSubmenu] : []));
   if (openSubmenu && !openKeys.includes(openSubmenu)) {
     setOpenKeys([...openKeys, openSubmenu]);
@@ -316,17 +222,9 @@ export default function AppSidebar() {
             children: settingsChildren,
           };
         }
-        if (tab.key === '/xray') {
-          return {
-            key: tab.key,
-            icon: <Icon aria-hidden />,
-            label: tab.title,
-            children: xrayChildren,
-          };
-        }
         return { key: tab.key, icon: <Icon aria-hidden />, label: tab.title, title: '' };
       }),
-    [settingsChildren, xrayChildren],
+    [settingsChildren],
   );
 
   const openLink = useCallback(
@@ -374,7 +272,7 @@ export default function AppSidebar() {
       >
         <div className="sider-brand">
           <div className="brand-block">
-            <span className="brand-text">{railCollapsed ? '3X' : '3X-UI'}</span>
+            <span className="brand-text">{railCollapsed ? 'Z' : 'Z-UI'}</span>
           </div>
           {!railCollapsed && (
             <div className="brand-actions">
@@ -389,7 +287,6 @@ export default function AppSidebar() {
                 {pinned ? <PushpinFilled aria-hidden /> : <PushpinOutlined aria-hidden />}
               </button>
               <DocsButton ariaLabel={t('menu.docs') || 'Documentation'} />
-              <DonateButton ariaLabel={t('menu.donate') || 'Donate'} />
               <ThemeCycleButton
                 id="theme-cycle"
                 mode={mode}
@@ -463,11 +360,10 @@ export default function AppSidebar() {
       >
         <div className="drawer-header">
           <div className="brand-block">
-            <span className="drawer-brand">3X-UI</span>
+            <span className="drawer-brand">Z-UI</span>
           </div>
           <div className="drawer-header-actions">
             <DocsButton ariaLabel={t('menu.docs') || 'Documentation'} />
-            <DonateButton ariaLabel={t('menu.donate') || 'Donate'} />
             <ThemeCycleButton
               id="theme-cycle-drawer"
               mode={mode}

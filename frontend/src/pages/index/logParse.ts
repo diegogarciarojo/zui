@@ -106,12 +106,7 @@ export function parseLogLine(line: string): ParsedLog {
   const levelClass = li >= 0 ? LEVEL_CLASSES[li] : 'level-unknown';
 
   let service = '';
-  if (body.startsWith('XRAY:')) {
-    service = 'XRAY:';
-    body = body.slice('XRAY:'.length).trimStart();
-  } else if (body) {
-    service = 'X-UI:';
-  }
+  if (body) service = 'Z-UI:';
 
   const stamp = [date, time].filter(Boolean).join(' ');
 

@@ -17,8 +17,8 @@ const SERIES_KEYS = [
   'diskUsage',
   'netUp',
   'netDown',
-  'tcpCount',
-  'udpCount',
+  'linked',
+  'online',
 ] as const;
 
 export type OverviewSeriesKey = (typeof SERIES_KEYS)[number];
@@ -57,8 +57,8 @@ function sampleOf(status: Status): Record<OverviewSeriesKey, number> {
     diskUsage: status.disk.percent,
     netUp: status.netIO.up,
     netDown: status.netIO.down,
-    tcpCount: status.tcpCount,
-    udpCount: status.udpCount,
+    linked: status.proxies.linked,
+    online: status.proxies.online,
   };
 }
 

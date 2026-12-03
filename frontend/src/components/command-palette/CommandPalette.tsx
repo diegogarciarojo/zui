@@ -4,48 +4,32 @@ import { useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { ConfigProvider, Tag, Tooltip, message } from 'antd';
 import {
-  ApartmentOutlined,
   CheckCircleFilled,
-  ClockCircleOutlined,
   CloseCircleFilled,
-  CloudServerOutlined,
-  ClusterOutlined,
-  CodeOutlined,
   CopyOutlined,
-  DashboardOutlined,
-  DatabaseOutlined,
   DesktopOutlined,
-  DiscordOutlined,
-  ExportOutlined,
-  FileTextOutlined,
-  ImportOutlined,
-  LoadingOutlined,
-  MailOutlined,
+  FieldTimeOutlined,
+  LinkOutlined,
+  MinusCircleFilled,
   MoonOutlined,
-  PlusOutlined,
-  ReloadOutlined,
+  PlayCircleOutlined,
   SafetyOutlined,
   SearchOutlined,
   SettingOutlined,
   SunOutlined,
-  SwapOutlined,
-  TelegramFilled,
-  ToolOutlined,
 } from '@ant-design/icons';
 
-import { ClipboardManager, HttpUtil, SizeFormatter } from '@/utils';
+import { ClipboardManager, HttpUtil } from '@/utils';
 import { activateOnKey } from '@/utils/a11y';
-import { useInboundOptions } from '@/api/queries/useInboundOptions';
-import { useAllSettings } from '@/api/queries/useAllSettings';
+import { displayName, useProxies, type Proxy } from '@/api/fleet';
 import { themeModeKey, useTheme } from '@/hooks/useTheme';
 import { PANEL_ROUTES } from '@/routes/panelRoutes';
-import type { ClientRecord, InboundOption } from '@/schemas/client';
 import { commandPaletteStore, useCommandPalette } from './useCommandPalette';
 import './CommandPalette.css';
 
 interface PaletteItem {
   id: string;
-  category: 'clients' | 'inbounds' | 'navigation' | 'settings' | 'actions';
+  category: 'proxies' | 'navigation' | 'settings' | 'actions';
   title: string;
   subtitle?: string;
   keywords?: string[];
@@ -62,30 +46,20 @@ interface PaletteItem {
 // The search terms of every panel page, so the palette finds it by what it
 // does rather than by its title.
 export const PALETTE_KEYWORDS: Record<string, string[]> = {
-  '/': ['overview', 'dashboard', 'cpu', 'ram', 'memory', 'traffic', 'speed'],
-  '/inbounds': [
-    'inbounds',
-    'ports',
-    'vless',
-    'vmess',
-    'reality',
-    'trojan',
-    'shadowsocks',
-    'wireguard',
-    'hysteria',
-    'masque',
-  ],
-  '/clients': ['clients', 'users', 'sub', 'traffic', 'quota'],
-  '/groups': ['groups', 'tags', 'batch'],
-  '/nodes': ['nodes', 'servers', 'cluster', 'remote nodes'],
-  '/hosts': ['hosts', 'sni', 'domains'],
-  '/outbound': ['outbounds', 'freedom', 'blackhole', 'socks', 'http', 'warp', 'nord', 'pia'],
-  '/routing': ['routing', 'rules', 'geoip', 'geosite', 'direct', 'block'],
-  '/settings': ['settings', 'config', 'port', 'password', 'ssl', 'telegram'],
-  '/xray': ['xray', 'templates', 'balancer', 'dns'],
-  '/api-docs': ['api', 'api docs', 'swagger', 'rest api', 'endpoints'],
-  '/sponsors': ['sponsors', 'sponsor', 'partners'],
+  '/': ['overview', 'dashboard', 'cpu', 'ram', 'memory', 'queue', '2b2t'],
+  '/proxies': ['proxies', 'accounts', 'zenithproxy', 'status', 'ip', 'token', 'zenlace', 'link'],
+  '/groups': ['groups', 'bases', 'farm'],
+  '/betterwaking': ['betterwaking', 'queue', 'plan', 'schedule', 'session', 'prio'],
+  '/zenith': ['zenith', 'commands', 'discord', 'console', 'admin', 'modules'],
+  '/settings': ['settings', 'config', 'port', 'password', 'ssl', '2fa'],
 };
+
+function proxyIcon(p: Proxy): ReactNode {
+  if (!p.linkUp) return <MinusCircleFilled aria-hidden style={{ color: '#8c8c8c' }} />;
+  if (p.state?.online) return <CheckCircleFilled aria-hidden style={{ color: '#52c41a' }} />;
+  if (p.state?.inQueue) return <FieldTimeOutlined aria-hidden style={{ color: '#faad14' }} />;
+  return <CloseCircleFilled aria-hidden style={{ color: '#ff4d4f' }} />;
+}
 
 export default function CommandPalette() {
   const { t } = useTranslation();
@@ -93,16 +67,9 @@ export default function CommandPalette() {
   const navigate = useNavigate();
   const { mode, isDark, isUltra, cycleTheme: advanceTheme, antdThemeConfig } = useTheme();
   const { isOpen, close } = useCommandPalette();
-  const { allSetting } = useAllSettings();
-  const { data: inbounds = [] } = useInboundOptions();
+  const { data: proxies = [] } = useProxies();
 
   const [query, setQuery] = useState('');
-  const [debouncedQuery, setDebouncedQuery] = useState('');
-  const [clientSearch, setClientSearch] = useState<{ query: string; items: ClientRecord[] }>({
-    query: '',
-    items: [],
-  });
-  const [loadingClients, setLoadingClients] = useState(false);
   const [activeIndex, setActiveIndex] = useState(0);
 
   const inputRef = useRef<HTMLInputElement>(null);
@@ -135,10 +102,7 @@ export default function CommandPalette() {
     setPrevIsOpen(isOpen);
     if (!isOpen) {
       setQuery('');
-      setDebouncedQuery('');
-      setClientSearch({ query: '', items: [] });
       setActiveIndex(0);
-      setLoadingClients(false);
     }
   }
 
@@ -146,11 +110,6 @@ export default function CommandPalette() {
   if (query !== prevQuery) {
     setPrevQuery(query);
     setActiveIndex(0);
-    if (!query.trim()) {
-      setDebouncedQuery('');
-      setClientSearch({ query: '', items: [] });
-      setLoadingClients(false);
-    }
   }
 
   useEffect(() => {
@@ -159,98 +118,24 @@ export default function CommandPalette() {
     }
   }, [isOpen]);
 
-  useEffect(() => {
-    if (!isOpen) {
-      return;
-    }
-
-    const trimmed = query.trim();
-    if (!trimmed || trimmed === debouncedQuery) {
-      return;
-    }
-
-    const timer = window.setTimeout(() => {
-      setLoadingClients(true);
-      setDebouncedQuery(trimmed);
-    }, 300);
-
-    return () => {
-      window.clearTimeout(timer);
-    };
-  }, [isOpen, query, debouncedQuery]);
-
-  useEffect(() => {
-    if (!isOpen || debouncedQuery.length < 1) {
-      return;
-    }
-
-    let isCurrent = true;
-    const controller = new AbortController();
-
-    HttpUtil.get(
-      `/panel/api/clients/list/paged?search=${encodeURIComponent(debouncedQuery)}&pageSize=8`,
-      undefined,
-      { silent: true, signal: controller.signal },
-    )
-      .then((msg) => {
-        if (!isCurrent) return;
-        if (
-          msg?.success &&
-          msg?.obj &&
-          Array.isArray((msg.obj as { items?: ClientRecord[] }).items)
-        ) {
-          setClientSearch({
-            query: debouncedQuery,
-            items: (msg.obj as { items: ClientRecord[] }).items,
-          });
-        } else {
-          setClientSearch({ query: debouncedQuery, items: [] });
-        }
-      })
-      .finally(() => {
-        if (isCurrent) setLoadingClients(false);
-      });
-
-    return () => {
-      isCurrent = false;
-      controller.abort();
-    };
-  }, [isOpen, debouncedQuery]);
-
-  const copySubscription = useCallback(
-    async (client: ClientRecord) => {
-      if (!client.subId || !allSetting.subURI) {
-        messageApi.warning(t('pages.clients.noSubId'));
-        return;
-      }
-      const link = `${allSetting.subURI}${client.subId}`;
-      const ok = await ClipboardManager.copyText(link);
+  const copyIp = useCallback(
+    async (p: Proxy) => {
+      const ok = await ClipboardManager.copyText(p.remoteIp);
       if (ok) messageApi.success(t('copied'));
     },
-    [allSetting.subURI, messageApi, t],
+    [messageApi, t],
   );
 
-  const restartXray = useCallback(async () => {
+  const runPlanner = useCallback(async () => {
     close();
-    const msg = await HttpUtil.post('/panel/api/server/restartXrayService', undefined, {
-      silentSuccess: true,
-    });
-    if (msg?.success) {
-      messageApi.success(t('commandPalette.restartXraySuccess'));
-    }
+    const msg = await HttpUtil.post('/panel/api/bw/tick', undefined, { silent: true });
+    if (msg?.success) messageApi.success(t('pages.index.plannerRan'));
   }, [close, messageApi, t]);
 
   const cycleTheme = useCallback(() => {
     advanceTheme();
     close();
   }, [advanceTheme, close]);
-
-  const trimmedQuery = query.trim();
-  const isDebouncing = isOpen && trimmedQuery.length > 0 && trimmedQuery !== debouncedQuery;
-  const isClientSearching =
-    isOpen &&
-    trimmedQuery.length > 0 &&
-    (loadingClients || isDebouncing || clientSearch.query !== trimmedQuery);
 
   const items = useMemo<PaletteItem[]>(() => {
     const list: PaletteItem[] = [];
@@ -263,102 +148,41 @@ export default function CommandPalette() {
       return keywords.some((k) => k.toLowerCase().includes(q));
     };
 
-    const trimmed = query.trim();
-    if (trimmed.length > 0 && clientSearch.query === trimmed && clientSearch.items.length > 0) {
-      clientSearch.items.forEach((c) => {
-        const up = Number(c.traffic?.up || 0);
-        const down = Number(c.traffic?.down || 0);
-        const total = Number(c.traffic?.total || c.totalGB || 0);
-        const trafficUsed = SizeFormatter.sizeFormat(up + down);
-        const trafficTotal = total > 0 ? SizeFormatter.sizeFormat(total) : '∞';
-        const isOnline = c.enable !== false;
-
-        list.push({
-          id: `client-${c.id ?? c.email}`,
-          category: 'clients',
-          title: c.email,
-          subtitle: `${trafficUsed} / ${trafficTotal}${c.comment ? ` · ${c.comment}` : ''}`,
-          icon: isOnline ? (
-            <CheckCircleFilled aria-hidden style={{ color: '#52c41a' }} />
-          ) : (
-            <CloseCircleFilled aria-hidden style={{ color: '#ff4d4f' }} />
+    if (q) {
+      proxies
+        .filter((p) =>
+          [p.username, p.remark, p.groupName, p.remoteIp, p.uuid].some((v) =>
+            (v || '').toLowerCase().includes(q),
           ),
-          action: () => {
-            close();
-            navigate(`/clients?search=${encodeURIComponent(c.email)}`);
-          },
-          secondaryAction:
-            c.subId && allSetting.subURI
+        )
+        .slice(0, 8)
+        .forEach((p) => {
+          list.push({
+            id: `proxy-${p.id}`,
+            category: 'proxies',
+            title: displayName(p),
+            subtitle: [p.username !== displayName(p) ? p.username : '', p.groupName, p.remoteIp]
+              .filter(Boolean)
+              .join(' · '),
+            icon: proxyIcon(p),
+            tag: p.prio ? <Tag color="gold">prio</Tag> : undefined,
+            action: () => {
+              close();
+              navigate(`/proxies?search=${encodeURIComponent(p.username || p.remark)}`);
+            },
+            secondaryAction: p.remoteIp
               ? {
-                  label: t('commandPalette.copySubscription'),
+                  label: t('pages.proxies.copyIp'),
                   icon: <CopyOutlined aria-hidden />,
                   execute: (e) => {
                     e.stopPropagation();
-                    copySubscription(c);
+                    void copyIp(p);
                   },
                 }
               : undefined,
+          });
         });
-      });
     }
-
-    const matchedInbounds = inbounds.filter((ib: InboundOption) => {
-      if (!q) return false;
-      return (
-        (ib.tag && ib.tag.toLowerCase().includes(q)) ||
-        (ib.remark && ib.remark.toLowerCase().includes(q)) ||
-        (ib.protocol && ib.protocol.toLowerCase().includes(q)) ||
-        (ib.port && String(ib.port).includes(q))
-      );
-    });
-
-    matchedInbounds.slice(0, 8).forEach((ib) => {
-      const tags: ReactNode[] = [];
-      if (ib.protocol) {
-        tags.push(
-          <Tag key="protocol" color="purple">
-            {ib.protocol}
-          </Tag>,
-        );
-      }
-      if (ib.network) {
-        const n = ib.network.toLowerCase();
-        let netLabel = n.toUpperCase();
-        if (n === 'httpupgrade') netLabel = 'HTTPUpgrade';
-        else if (n === 'splithttp') netLabel = 'SplitHTTP';
-        else if (n === 'xhttp') netLabel = 'XHTTP';
-        tags.push(
-          <Tag key="network" color="green">
-            {netLabel}
-          </Tag>,
-        );
-      }
-      if (ib.security && ib.security !== 'none') {
-        const s = ib.security.toLowerCase();
-        const secLabel = s === 'reality' ? 'Reality' : s === 'tls' ? 'TLS' : s.toUpperCase();
-        tags.push(
-          <Tag key="security" color="blue">
-            {secLabel}
-          </Tag>,
-        );
-      }
-
-      list.push({
-        id: `inbound-${ib.id}`,
-        category: 'inbounds',
-        title: ib.remark || ib.tag || `Inbound #${ib.id}`,
-        subtitle: `Port ${ib.port || ''}`,
-        icon: <ImportOutlined aria-hidden style={{ color: '#1677ff' }} />,
-        tag:
-          tags.length > 0 ? (
-            <div style={{ display: 'inline-flex', gap: 4, flexWrap: 'wrap' }}>{tags}</div>
-          ) : undefined,
-        action: () => {
-          close();
-          navigate(`/inbounds?search=${encodeURIComponent(ib.remark || String(ib.port || ''))}`);
-        },
-      });
-    });
 
     const pages = PANEL_ROUTES.map((route) => ({
       path: route.path,
@@ -392,124 +216,18 @@ export default function CommandPalette() {
         icon: <SettingOutlined aria-hidden />,
       },
       {
+        path: '/settings#general',
+        title: `${t('menu.settings')} · ${t('pages.settings.zenlace')}`,
+        subtitle: t('pages.settings.zenlace'),
+        keywords: ['zenlace', 'z-lk', 'public url', 'timezone', 'certificate pin'],
+        icon: <LinkOutlined aria-hidden />,
+      },
+      {
         path: '/settings#security',
         title: `${t('menu.settings')} · ${t('pages.settings.securitySettings')}`,
         subtitle: t('pages.settings.securitySettings'),
-        keywords: ['security', 'password', 'username', '2fa', 'two factor', 'login limit'],
+        keywords: ['security', 'password', 'username', '2fa', 'two factor', 'api token'],
         icon: <SafetyOutlined aria-hidden />,
-      },
-      {
-        path: '/settings#telegram',
-        title: `${t('menu.settings')} · ${t('pages.settings.TGBotSettings')}`,
-        subtitle: t('pages.settings.TGBotSettings'),
-        keywords: ['telegram', 'tgbot', 'bot token', 'chat id', 'notifications', 'alerts'],
-        icon: <TelegramFilled aria-hidden />,
-      },
-      {
-        path: '/settings#email',
-        title: `${t('menu.settings')} · ${t('pages.settings.emailSettings')}`,
-        subtitle: t('pages.settings.emailSettings'),
-        keywords: ['email', 'smtp', 'mail', 'crash alerts'],
-        icon: <MailOutlined aria-hidden />,
-      },
-      {
-        path: '/settings#discord',
-        title: `${t('menu.settings')} · ${t('pages.settings.discordSettings')}`,
-        subtitle: t('pages.settings.discordSettings'),
-        keywords: ['discord', 'bot', 'channel', 'notifications', 'alerts'],
-        icon: <DiscordOutlined aria-hidden />,
-      },
-      {
-        path: '/settings#subscription',
-        title: `${t('menu.settings')} · ${t('pages.settings.subSettings')}`,
-        subtitle: t('pages.settings.subSettings'),
-        keywords: ['subscription', 'subPort', 'subURI', 'subDomain', 'reverse proxy'],
-        icon: <CloudServerOutlined aria-hidden />,
-      },
-      {
-        path: '/settings#subscription-formats',
-        title: `${t('menu.settings')} · ${t('menu.subFormats')}`,
-        subtitle: t('menu.subFormats'),
-        keywords: ['formats', 'clash', 'sing-box', 'v2ray', 'json', 'sub formats'],
-        icon: <CodeOutlined aria-hidden />,
-      },
-      {
-        path: '/settings#subscription-balancers',
-        title: `${t('menu.settings')} · ${t('pages.settings.subBalancers.menu')}`,
-        subtitle: t('pages.settings.subBalancers.menu'),
-        keywords: ['balancers', 'sub balancers', 'balancer nodes'],
-        icon: <ApartmentOutlined aria-hidden />,
-      },
-      {
-        path: '/xray#basic',
-        title: `${t('menu.xray')} · ${t('pages.xray.basicTemplate')}`,
-        subtitle: t('pages.xray.basicTemplate'),
-        keywords: ['basics', 'freedom strategy', 'happy eyeballs', 'torrent', 'connection'],
-        icon: <ToolOutlined aria-hidden />,
-      },
-      {
-        path: '/xray#basic',
-        title: `${t('menu.xray')} · ${t('pages.xray.metricsListen')}`,
-        subtitle: t('pages.xray.metricsListen'),
-        keywords: [
-          'metrics',
-          'prometheus',
-          'statistics',
-          'listen',
-          'statsInbound',
-          'statsOutbound',
-          'metrics_out',
-        ],
-        icon: <DashboardOutlined aria-hidden />,
-      },
-      {
-        path: '/xray#basic',
-        title: `${t('menu.xray')} · ${t('pages.xray.connectionLimits')}`,
-        subtitle: t('pages.xray.connectionLimits'),
-        keywords: ['limits', 'idle timeout', 'bufferSize', 'connIdle', 'timeout'],
-        icon: <ClockCircleOutlined aria-hidden />,
-      },
-      {
-        path: '/xray#basic',
-        title: `${t('menu.xray')} · ${t('pages.xray.logConfigs')}`,
-        subtitle: t('pages.xray.logConfigs'),
-        keywords: ['logs', 'access log', 'error log', 'dns log', 'mask address', 'loglevel'],
-        icon: <FileTextOutlined aria-hidden />,
-      },
-      {
-        path: '/xray#balancer',
-        title: `${t('menu.xray')} · ${t('pages.xray.Balancers')}`,
-        subtitle: t('pages.xray.Balancers'),
-        keywords: ['balancers', 'leastPing', 'roundRobin', 'fallback', 'strategy'],
-        icon: <ClusterOutlined aria-hidden />,
-      },
-      {
-        path: '/xray#dns',
-        title: `${t('menu.xray')} · DNS`,
-        subtitle: 'DNS',
-        keywords: ['dns', 'dns servers', 'hosts', 'doh', 'dot', 'cloudflare dns'],
-        icon: <DatabaseOutlined aria-hidden />,
-      },
-      {
-        path: '/xray#outbound',
-        title: `${t('menu.xray')} · ${t('pages.xray.Outbounds')}`,
-        subtitle: t('pages.xray.Outbounds'),
-        keywords: ['outbound', 'freedom', 'direct', 'proxy outbounds'],
-        icon: <ExportOutlined aria-hidden />,
-      },
-      {
-        path: '/xray#routing',
-        title: `${t('menu.xray')} · ${t('pages.xray.basicRouting')}`,
-        subtitle: t('pages.xray.basicRouting'),
-        keywords: ['routing', 'routing rules', 'geoip', 'geosite', 'block', 'direct'],
-        icon: <SwapOutlined aria-hidden />,
-      },
-      {
-        path: '/xray#advanced',
-        title: `${t('menu.xray')} · ${t('pages.xray.advancedTemplate')}`,
-        subtitle: t('pages.xray.advancedTemplate'),
-        keywords: ['advanced', 'json template', 'advanced config', 'custom json'],
-        icon: <CodeOutlined aria-hidden />,
       },
     ];
 
@@ -532,13 +250,25 @@ export default function CommandPalette() {
 
     const actions: PaletteItem[] = [
       {
-        id: 'act-restart-xray',
+        id: 'act-run-planner',
         category: 'actions',
-        title: t('commandPalette.restartXray'),
-        subtitle: t('pages.index.restartXray'),
-        keywords: ['restart', 'xray restart', 'reboot xray'],
-        icon: <ReloadOutlined aria-hidden style={{ color: '#faad14' }} />,
-        action: restartXray,
+        title: t('pages.index.runPlanner'),
+        subtitle: 'betterWaking',
+        keywords: ['betterwaking', 'plan', 'tick', 'run'],
+        icon: <PlayCircleOutlined aria-hidden style={{ color: '#52c41a' }} />,
+        action: runPlanner,
+      },
+      {
+        id: 'act-link-proxy',
+        category: 'actions',
+        title: t('pages.proxies.linkProxy'),
+        subtitle: t('menu.proxies'),
+        keywords: ['token', 'zenlace', 'link', 'add proxy', 'z-lk'],
+        icon: <LinkOutlined aria-hidden style={{ color: '#1677ff' }} />,
+        action: () => {
+          close();
+          navigate('/proxies#token');
+        },
       },
       {
         id: 'act-cycle-theme',
@@ -556,30 +286,6 @@ export default function CommandPalette() {
           ),
         action: cycleTheme,
       },
-      {
-        id: 'act-add-inbound',
-        category: 'actions',
-        title: t('pages.inbounds.addInbound'),
-        subtitle: t('menu.inbounds'),
-        keywords: ['add inbound', 'create inbound', 'new port', 'new inbound'],
-        icon: <PlusOutlined aria-hidden style={{ color: '#52c41a' }} />,
-        action: () => {
-          close();
-          navigate('/inbounds');
-        },
-      },
-      {
-        id: 'act-add-client',
-        category: 'actions',
-        title: t('pages.clients.addClient'),
-        subtitle: t('menu.clients'),
-        keywords: ['add client', 'create user', 'new client', 'new user'],
-        icon: <PlusOutlined aria-hidden style={{ color: '#52c41a' }} />,
-        action: () => {
-          close();
-          navigate('/clients');
-        },
-      },
     ];
 
     actions.filter((a) => matches(a.title, a.subtitle, a.keywords)).forEach((a) => list.push(a));
@@ -587,17 +293,15 @@ export default function CommandPalette() {
     return list;
   }, [
     query,
-    clientSearch,
-    inbounds,
+    proxies,
     mode,
     isDark,
     isUltra,
-    allSetting.subURI,
     t,
     close,
     navigate,
-    copySubscription,
-    restartXray,
+    copyIp,
+    runPlanner,
     cycleTheme,
   ]);
 
@@ -627,7 +331,7 @@ export default function CommandPalette() {
     }
   };
 
-  // Kept mounted while closed: restartXray closes the palette before its toast.
+  // Kept mounted while closed: runPlanner closes the palette before its toast.
   if (!isOpen) return messageContextHolder;
 
   let lastCategory = '';
@@ -650,11 +354,7 @@ export default function CommandPalette() {
           aria-label={t('commandPalette.title')}
         >
           <div className="command-palette-header">
-            {isClientSearching ? (
-              <LoadingOutlined aria-hidden className="command-palette-search-icon spinning" />
-            ) : (
-              <SearchOutlined aria-hidden className="command-palette-search-icon" />
-            )}
+            <SearchOutlined aria-hidden className="command-palette-search-icon" />
             <input
               ref={inputRef}
               className="command-palette-input"
@@ -669,7 +369,7 @@ export default function CommandPalette() {
           </div>
 
           <div className="command-palette-body" ref={listRef}>
-            {!isClientSearching && items.length === 0 && (
+            {items.length === 0 && (
               <div className="command-palette-empty">{t('noData')}</div>
             )}
 
@@ -678,15 +378,13 @@ export default function CommandPalette() {
               lastCategory = item.category;
 
               const categoryLabel =
-                item.category === 'clients'
-                  ? t('menu.clients')
-                  : item.category === 'inbounds'
-                    ? t('menu.inbounds')
-                    : item.category === 'navigation'
-                      ? t('commandPalette.navigation')
-                      : item.category === 'settings'
-                        ? t('commandPalette.settings') || t('menu.settings')
-                        : t('commandPalette.actions');
+                item.category === 'proxies'
+                  ? t('menu.proxies')
+                  : item.category === 'navigation'
+                    ? t('commandPalette.navigation')
+                    : item.category === 'settings'
+                      ? t('commandPalette.settings') || t('menu.settings')
+                      : t('commandPalette.actions');
 
               return (
                 <div key={item.id} className="command-palette-group">
@@ -758,7 +456,7 @@ export default function CommandPalette() {
                 {t('close')}
               </span>
             </div>
-            <span>3x-ui Command Palette</span>
+            <span>Z-UI Command Palette</span>
           </div>
         </div>
       </div>

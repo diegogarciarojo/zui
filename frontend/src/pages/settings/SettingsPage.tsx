@@ -22,17 +22,10 @@ import { useTheme } from '@/hooks/useTheme';
 import { useMediaQuery } from '@/hooks/useMediaQuery';
 import { useAllSettings } from '@/api/queries/useAllSettings';
 import { AllSettingSchema } from '@/schemas/setting';
-import { PanelRestartSchema } from '@/generated/zod';
+import { PanelRestartSchema } from '@/schemas/panel';
 import AppSidebar from '@/layouts/AppSidebar';
 import GeneralTab from './GeneralTab';
 import SecurityTab from './SecurityTab';
-import TelegramTab from './TelegramTab';
-import EmailTab from './EmailTab';
-import DiscordTab from './DiscordTab';
-import WechatTab from './WechatTab';
-import SubscriptionGeneralTab from './SubscriptionGeneralTab';
-import SubscriptionFormatsTab from './SubscriptionFormatsTab';
-import SubscriptionBalancersTab from './SubscriptionBalancersTab';
 import { panelUrlAfterRestart } from './restart-url';
 import './SettingsPage.css';
 
@@ -41,17 +34,7 @@ interface ApiMsg {
   obj?: unknown;
 }
 
-const tabSlugs = [
-  'general',
-  'security',
-  'telegram',
-  'email',
-  'discord',
-  'wechat',
-  'subscription',
-  'subscription-formats',
-  'subscription-balancers',
-];
+const tabSlugs = ['general', 'security'];
 
 function scrollTarget() {
   return document.getElementById('content-layout') as HTMLElement;
@@ -131,32 +114,6 @@ export default function SettingsPage() {
     if (segs && allSetting.webBasePath === '/') {
       out.push(t('pages.settings.warnDefaultBasePath'));
     }
-    if (allSetting.subEnable) {
-      let subPath = allSetting.subPath;
-      if (allSetting.subURI) {
-        try {
-          subPath = new URL(allSetting.subURI).pathname;
-        } catch {
-          /* noop */
-        }
-      }
-      if (subPath === '/sub/') {
-        out.push(t('pages.settings.warnDefaultSubPath'));
-      }
-    }
-    if (allSetting.subJsonEnable) {
-      let p = allSetting.subJsonPath;
-      if (allSetting.subJsonURI) {
-        try {
-          p = new URL(allSetting.subJsonURI).pathname;
-        } catch {
-          /* noop */
-        }
-      }
-      if (p === '/json/') {
-        out.push(t('pages.settings.warnDefaultJsonPath'));
-      }
-    }
     return out;
   }, [allSetting, t]);
 
@@ -177,30 +134,10 @@ export default function SettingsPage() {
             saveSetting={savePayload}
           />
         );
-      case 'telegram':
-        return <TelegramTab allSetting={allSetting} updateSetting={updateSetting} />;
-      case 'email':
-        return <EmailTab allSetting={allSetting} updateSetting={updateSetting} />;
-      case 'discord':
-        return <DiscordTab allSetting={allSetting} updateSetting={updateSetting} />;
-      case 'wechat':
-        return (
-          <WechatTab
-            allSetting={allSetting}
-            updateSetting={updateSetting}
-            hasPendingChanges={!saveDisabled}
-          />
-        );
-      case 'subscription':
-        return <SubscriptionGeneralTab allSetting={allSetting} updateSetting={updateSetting} />;
-      case 'subscription-formats':
-        return <SubscriptionFormatsTab allSetting={allSetting} updateSetting={updateSetting} />;
-      case 'subscription-balancers':
-        return <SubscriptionBalancersTab allSetting={allSetting} updateSetting={updateSetting} />;
       default:
         return <GeneralTab allSetting={allSetting} updateSetting={updateSetting} />;
     }
-  }, [activeSlug, allSetting, updateSetting, savePayload, saveDisabled]);
+  }, [activeSlug, allSetting, updateSetting, savePayload]);
 
   return (
     <ConfigProvider theme={antdThemeConfig}>

@@ -1,4 +1,4 @@
-import type { PanelRestart } from '@/generated/zod';
+import type { PanelRestart } from '@/schemas/panel';
 
 function isIp(h: string): boolean {
   if (typeof h !== 'string') return false;

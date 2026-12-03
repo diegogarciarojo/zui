@@ -5,7 +5,7 @@ import { CloudDownloadOutlined } from '@ant-design/icons';
 
 import { HttpUtil, PromiseUtil } from '@/utils';
 import { formatPanelVersion } from '@/lib/panel-version';
-import type { PanelUpdateStatus } from '@/generated/types';
+import type { PanelUpdateStatus } from '@/schemas/panel';
 import './PanelUpdateModal.css';
 
 type UpdateOutcome = 'success' | 'failed' | 'timeout';

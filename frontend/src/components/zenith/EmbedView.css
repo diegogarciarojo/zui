@@ -1,0 +1,40 @@
+.zenith-embed {
+  border-inline-start: 4px solid var(--ant-color-primary);
+  border-radius: 8px;
+  padding: 10px 14px;
+  background: var(--ant-color-fill-quaternary);
+}
+
+.zenith-embed-title.ant-typography {
+  margin: 0 0 6px;
+}
+
+.zenith-embed-desc.ant-typography {
+  white-space: pre-wrap;
+  margin-bottom: 8px;
+}
+
+.zenith-embed-value {
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.zenith-embed-image {
+  max-width: 100%;
+  margin-top: 8px;
+  border-radius: 6px;
+}
+
+.zenith-embed-footer {
+  margin-top: 8px;
+  font-size: 12px;
+  color: var(--ant-color-text-tertiary);
+}
+
+.zenith-embed-lines {
+  margin: 8px 0 0;
+  max-height: 320px;
+  overflow: auto;
+  font-size: 12px;
+  white-space: pre-wrap;
+}

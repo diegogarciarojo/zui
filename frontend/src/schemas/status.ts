@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { NetworkTrafficSelectionSchema } from '@/generated/zod';
+import { NetworkTrafficSelectionSchema } from '@/schemas/panel';
 
 export const CurTotalInputSchema = z.object({
   current: z.number().optional(),
@@ -27,15 +27,6 @@ export const AppStatsSchema = z.object({
   uptime: z.number(),
 });
 
-export const XrayInfoSchema = z
-  .object({
-    state: z.string(),
-    errorMsg: z.string(),
-    version: z.string(),
-    color: z.string(),
-  })
-  .partial();
-
 export const StatusSchema = z.object({
   networkInterface: NetworkTrafficSelectionSchema.optional(),
   resourceScope: z.string().optional(),
@@ -56,7 +47,7 @@ export const StatusSchema = z.object({
   uptime: z.number().optional(),
   appUptime: z.number().optional(),
   appStats: AppStatsSchema.optional(),
-  xray: XrayInfoSchema.optional(),
+  proxies: z.object({ linked: z.number(), online: z.number() }).optional(),
 });
 
 export type StatusInput = z.infer<typeof StatusSchema>;

@@ -132,7 +132,10 @@
     "themeLight": "Claro",
     "themeDark": "Oscuro",
     "themeUltraDark": "Ultra oscuro",
-    "themeSystem": "Sistema"
+    "themeSystem": "Sistema",
+    "proxies": "Proxies",
+    "betterwaking": "betterWaking",
+    "zenith": "Admin ZenithProxy"
   },
   "pages": {
     "login": {
@@ -304,7 +307,24 @@
       "importKeepHostSettings": "Mantener la configuración de esta máquina",
       "importKeepHostSettingsDesc": "Conserva las direcciones de escucha, los puertos, la ruta base, los certificados y la identidad de nodo de este panel en lugar de tomarlos del archivo subido. También se conserva la selección de interfaz de tráfico de red.",
       "logLines": "Número de líneas",
-      "timeRange": "Rango de tiempo"
+      "timeRange": "Rango de tiempo",
+      "fleet": "Flota ZenithProxy",
+      "fleetSub": "Cuentas en el juego frente a enlazadas",
+      "inGame": "En el juego",
+      "linked": "Enlazadas",
+      "queue2b2t": "Cola de 2b2t",
+      "newWait": "Espera nueva",
+      "proxiesQueued": "Proxies en cola",
+      "bwManaging": "betterWaking gestiona {count}",
+      "bwOff": "betterWaking apagado",
+      "runPlanner": "Ejecutar planificador",
+      "runPlannerOffHint": "Activa betterWaking para ejecutar el planificador",
+      "plannerRan": "Planificador ejecutado",
+      "bwState": {
+        "running": "Activo",
+        "paused": "En pausa",
+        "off": "Apagado"
+      }
     },
     "inbounds": {
       "totalDownUp": "Subidas/Descargas Totales",
@@ -1208,7 +1228,23 @@
       "hostRules": "Host rules",
       "hostRulesHint": "Select the host rules every client in this group should receive. These replace the inbound's default host pool for members; other clients are unaffected.",
       "hostRulesPlaceholder": "Select host rules",
-      "hostRulesSaved": "Host rules updated for {name}."
+      "hostRulesSaved": "Host rules updated for {name}.",
+      "add": "Añadir grupo",
+      "edit": "Editar grupo",
+      "desc": "Agrupa los proxies que deben jugar con el mismo horario. Cada grupo tiene su propio modo de betterWaking.",
+      "empty": "Todavía no hay grupos",
+      "none": "Sin grupo",
+      "members": "{count} proxies",
+      "membersLabel": "Proxies",
+      "membersDesc": "Un proxy pertenece a un solo grupo; si lo eliges aquí, sale de su grupo actual.",
+      "bwEnabled": "betterWaking para este grupo",
+      "bwEnabledDesc": "Solo se gestionan los proxies que tienen betterWaking activado.",
+      "bwOff": "betterWaking apagado",
+      "deleteConfirm": "¿Borrar el grupo {name}? Sus proxies quedan sin grupo.",
+      "toasts": {
+        "saved": "Grupo guardado",
+        "deleted": "Grupo borrado"
+      }
     },
     "nodes": {
       "restartXray": "Reiniciar Xray",
@@ -1637,7 +1673,9 @@
         "apiTokenEmpty": "Aún no hay tokens — crea uno para autenticar bots o paneles remotos.",
         "apiTokenDeleteWarning": "Cualquier cliente que use este token dejará de autenticarse inmediatamente.",
         "apiTokenCreatedTitle": "Token creado",
-        "apiTokenCreatedNotice": "Copia este token ahora. Por seguridad, no se almacena de forma legible y no se volverá a mostrar."
+        "apiTokenCreatedNotice": "Copia este token ahora. Por seguridad, no se almacena de forma legible y no se volverá a mostrar.",
+        "apiToken": "Token de API",
+        "apiTokenHint": "Envíalo como Authorization: Bearer <token> a las rutas /panel/api."
       },
       "toasts": {
         "modifySettings": "Los parámetros han sido modificados.",
@@ -1723,7 +1761,8 @@
       "subShowIdentityOnAllLinks": "Mostrar identidad en cada enlace",
       "subShowIdentityOnAllLinksDesc": "Si está activado, {{EMAIL}} y {{USERNAME}} permanecen en la nota de cada enlace del cuerpo de la suscripción. Los tokens de uso siguen solo en el primer enlace.",
       "validation": {
-        "pathLeadingSlash": "La ruta debe comenzar con /"
+        "pathLeadingSlash": "La ruta debe comenzar con /",
+        "zenlaceUrl": "Debe empezar por http:// o https://"
       },
       "secretClear": "Borrar",
       "secretClearUndo": "Deshacer borrado",
@@ -2035,7 +2074,14 @@
       "wechatReportTime": "Horario del informe",
       "wechatReportTimeDesc": "Usa una expresión cron o un valor como @daily.",
       "wechatEvents": "Alertas de eventos",
-      "wechatEventsDesc": "Elige los eventos que envían notificaciones y sus umbrales."
+      "wechatEventsDesc": "Elige los eventos que envían notificaciones y sus umbrales.",
+      "zenlace": "Zenlace",
+      "zenlacePublicUrl": "URL pública del panel",
+      "zenlacePublicUrlDesc": "Dirección con la que los proxies llegan al panel, p. ej. https://panel.ejemplo.com:2053/ruta/. Vacío usa la dirección del navegador que genera el token.",
+      "zenlacePinCert": "Fijar el certificado del panel",
+      "zenlacePinCertDesc": "Los tokens llevan el SHA-256 del certificado del panel para que los proxies confíen en un certificado autofirmado.",
+      "zenithTimeZone": "Zona horaria de ZenithProxy",
+      "zenithTimeZoneDesc": "Zona horaria de las horas ancla y de activeHours en los proxies."
     },
     "xray": {
       "save": "Guardar configuración",
@@ -2699,6 +2745,159 @@
       "visit": "Visitar",
       "yourBrand": "Tu marca aquí",
       "yourBrandText": "Muestra tu empresa a miles de administradores de servidores que abren 3X-UI cada día."
+    },
+    "proxies": {
+      "account": "Cuenta",
+      "group": "Grupo",
+      "allGroups": "Todos los grupos",
+      "remark": "Nota",
+      "sortIndex": "Orden",
+      "searchPlaceholder": "Nombre, IP, grupo, UUID…",
+      "counts": "{linked} en línea de {total}",
+      "selected": "{count} seleccionados",
+      "bwOn": "Activar betterWaking",
+      "bwOff": "Desactivar betterWaking",
+      "moveToGroup": "Mover a grupo",
+      "runCommand": "Ejecutar comando",
+      "empty": "Todavía no hay proxies enlazados. Genera un token y ejecuta .zLK zenlace <token> en cada ZenithProxy.",
+      "offline": "Sin conexión con el panel",
+      "disconnected": "Desconectado",
+      "connected": "Conectado",
+      "inQueue": "En cola · {pos}",
+      "inGame": "En el juego · {time}",
+      "prioAuto": "Auto",
+      "regular": "Normal",
+      "prioSource": "Prio detectado por: {source}",
+      "history": "Historial",
+      "refresh": "Actualizar",
+      "unlink": "Desenlazar",
+      "unlinkTitle": "¿Desenlazar {name}?",
+      "unlinkDesc": "El proxy olvida su clave y deja de hablar con el panel hasta que se enlace de nuevo con un token nuevo.",
+      "copyIp": "Copiar IP",
+      "linkProxy": "Enlazar un proxy",
+      "when": "Cuándo",
+      "source": "Origen",
+      "event": "Evento",
+      "detail": "Detalle",
+      "tokenTitle": "Token de enlace (zenlace)",
+      "tokenDesc": "Un token enlaza cualquier número de proxies mientras es válido. Un proxy enlazado sigue enlazado hasta que lo desenlaces aquí, aunque el token caduque.",
+      "tokenActive": "Activo",
+      "tokenNone": "Sin token activo",
+      "tokenCreated": "Creado",
+      "tokenExpires": "Caduca",
+      "tokenRevoked": "Revocado",
+      "tokenUses": "Proxies enlazados",
+      "tokenValidity": "Validez",
+      "tokenUnit": "Unidad",
+      "hours": "horas",
+      "days": "días",
+      "tokenGenerate": "Generar token",
+      "tokenRegenerate": "Generar un token nuevo",
+      "tokenRevoke": "Revocar",
+      "tokenRevokeConfirm": "¿Revocar el token? Los proxies enlazados siguen enlazados.",
+      "tokenShownOnce": "Cópialo ahora: el token solo se muestra una vez.",
+      "tokenHowTo": "Envía esto en la terminal de ZenithProxy o en el canal de Discord de cada proxy:",
+      "tokenPanelUrl": "Los proxies se conectarán a {url}",
+      "toasts": {
+        "saved": "Proxy guardado",
+        "unlinked": "Proxy desenlazado",
+        "commandFailed": "El comando falló",
+        "noTree": "Este proxy todavía no ha enviado su lista de comandos",
+        "tokenFailed": "No se pudo generar el token",
+        "tokenRevoked": "Token revocado"
+      }
+    },
+    "betterwaking": {
+      "desc": "betterWaking decide cuándo entra cada proxy seleccionado en la cola de 2b2t para que las cuentas jueguen el máximo posible: usa el ETA real de la cola, nunca tira una cola casi terminada y, tras desconexiones inesperadas, corrige el plan paso a paso. No toca los proxies que no hablan con el panel, las cuentas prio ni los proxies sin betterWaking.",
+      "enabled": "betterWaking activado",
+      "on": "Activo",
+      "off": "Apagado",
+      "generalPlan": "Plan general",
+      "generalDesc": "Se aplica a los proxies seleccionados que no están en ningún grupo.",
+      "managed": "Proxies gestionados",
+      "managedDesc": "Elige qué proxies gestiona betterWaking. Las cuentas prio se excluyen solas; si la detección falla, marca el prio a mano en la página Proxies.",
+      "model": "Modelo de la cola",
+      "cycle": "Ciclo completo",
+      "sessionLimit": "Límite de sesión",
+      "velocity": "Velocidad de la cola",
+      "equation": "Ecuación de espera",
+      "source": "Origen",
+      "queueAt": "Cola leída a las",
+      "storm": "Reinicio o expulsión masiva detectada: planes en pausa hasta {until}",
+      "paused": "Acciones disruptivas en pausa hasta {until}",
+      "lastTick": "Último plan: {at}",
+      "noMembers": "No hay proxies gestionados en este plan",
+      "phaseTitle": "Fase",
+      "nextStart": "Próxima sesión",
+      "offset": "Desfase",
+      "decisions": "Acciones pendientes",
+      "action": "Acción",
+      "reason": "Motivo",
+      "phase": {
+        "playing": "En el juego",
+        "queued": "En cola",
+        "held": "Esperando",
+        "reconnecting": "Reconectando",
+        "idle": "Inactivo",
+        "unknown": "Desconocido",
+        "excluded": "Excluido"
+      },
+      "mode": {
+        "spread": "Repartido",
+        "together": "Todos juntos",
+        "staggered": "Escalonado",
+        "maxPlaytime": "Conectado la mayor parte del tiempo"
+      },
+      "modeDesc": {
+        "spread": "Las sesiones se reparten a lo largo del día para que siempre haya alguna cuenta en el juego.",
+        "together": "Todas las cuentas del plan juegan a la vez, alineadas con las horas ancla.",
+        "staggered": "Las cuentas empiezan una detrás de otra, separadas por el intervalo de abajo.",
+        "maxPlaytime": "Cada cuenta se reconecta en cuanto puede; betterWaking solo evita desperdiciar colas."
+      },
+      "cfg": {
+        "mode": "Modo",
+        "anchors": "Horas ancla",
+        "anchorsDesc": "HH:MM en la zona horaria del panel, p. ej. 16:00. Las sesiones empiezan alrededor de estas horas.",
+        "spacingMin": "Intervalo",
+        "spacingMinDesc": "Minutos entre el inicio de una cuenta y el de la siguiente.",
+        "toleranceMin": "Tolerancia",
+        "toleranceMinDesc": "Cuánto puede alejarse una cuenta de su hueco antes de que betterWaking la corrija.",
+        "resetMaxInvestMin": "Cola máxima a descartar",
+        "resetMaxInvestMinDesc": "betterWaking nunca descarta una cola que ya lleva esperando más que esto.",
+        "dailyBudgetMin": "Presupuesto diario de correcciones",
+        "dailyBudgetMinDesc": "Tiempo de juego máximo por cuenta y día que pueden costar las correcciones.",
+        "actionCooldownMin": "Enfriamiento",
+        "actionCooldownMinDesc": "Minutos mínimos entre dos acciones disruptivas (desconexiones) del mismo plan: una cada vez.",
+        "idleConnectMin": "Conexión en reposo",
+        "idleConnectMinDesc": "Minutos que espera una cuenta inactiva antes de que betterWaking la conecte."
+      },
+      "toasts": {
+        "saved": "betterWaking guardado"
+      }
+    },
+    "zenith": {
+      "desc": "Todo lo que hacen los comandos de Discord de ZenithProxy, desde el panel. Los formularios se generan con la lista de comandos que envía cada proxy, así que los comandos y plugins nuevos aparecen solos.",
+      "pickProxies": "Elige uno o varios proxies",
+      "noProxy": "Elige un proxy para ver sus comandos",
+      "mixedTrees": "Los proxies elegidos tienen versiones o plugins distintos de ZenithProxy; el formulario usa los comandos del primero.",
+      "commands": "Comandos",
+      "searchCommands": "Buscar comandos",
+      "pickCommand": "Comando",
+      "pickCommandDesc": "Elige un comando a la izquierda",
+      "aliases": "Alias",
+      "noVariants": "Este comando no tiene formulario; usa la consola.",
+      "variant": "Formulario",
+      "run": "Ejecutar",
+      "console": "Consola",
+      "errors": {
+        "required": "Obligatorio",
+        "number": "Debe ser un número",
+        "integer": "Debe ser un número entero",
+        "min": "Debe ser al menos {min}",
+        "max": "Debe ser como mucho {max}",
+        "word": "Debe ser una sola palabra sin espacios",
+        "enum": "Elige uno de los valores de la lista"
+      }
     }
   },
   "tgbot": {

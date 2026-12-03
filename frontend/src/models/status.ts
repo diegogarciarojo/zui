@@ -28,12 +28,6 @@ export class CurTotal {
   }
 }
 
-const XRAY_STATE_COLORS: Record<string, string> = {
-  running: 'green',
-  stop: 'orange',
-  error: 'red',
-};
-
 export interface NetIO {
   up: number;
   down: number;
@@ -49,22 +43,15 @@ export interface PublicIP {
   ipv6: string | number;
 }
 
+export interface ProxyCounts {
+  linked: number;
+  online: number;
+}
+
 export interface AppStats {
   threads: number;
   mem: number;
   uptime: number;
-}
-
-export interface XrayInfo {
-  state: 'running' | 'stop' | 'error' | string;
-  errorMsg: string;
-  version: string;
-  color: string;
-}
-
-export interface AmneziaWGInfo {
-  configured: boolean;
-  running: boolean;
 }
 
 interface StatusInput extends Pick<ParsedStatusInput, 'resourceScope' | 'unavailableMetrics'> {
@@ -85,8 +72,7 @@ interface StatusInput extends Pick<ParsedStatusInput, 'resourceScope' | 'unavail
   uptime?: number;
   appUptime?: number;
   appStats?: AppStats;
-  xray?: Partial<XrayInfo>;
-  amneziawg?: Partial<AmneziaWGInfo>;
+  proxies?: ProxyCounts;
 }
 
 export class Status {
@@ -114,8 +100,7 @@ export class Status {
   uptime = 0;
   appUptime = 0;
   appStats: AppStats = { threads: 0, mem: 0, uptime: 0 };
-  xray: XrayInfo = { state: 'stop', errorMsg: '', version: '', color: '' };
-  amneziawg: AmneziaWGInfo = { configured: false, running: false };
+  proxies: ProxyCounts = { linked: 0, online: 0 };
 
   constructor(data?: StatusInput | null) {
     if (data == null) return;
@@ -139,8 +124,6 @@ export class Status {
     this.uptime = data.uptime ?? 0;
     this.appUptime = data.appUptime ?? 0;
     this.appStats = data.appStats ?? this.appStats;
-    this.xray = { ...this.xray, ...(data.xray || {}) };
-    this.xray.color = XRAY_STATE_COLORS[this.xray.state] ?? 'gray';
-    this.amneziawg = { ...this.amneziawg, ...(data.amneziawg || {}) };
+    this.proxies = data.proxies ?? this.proxies;
   }
 }

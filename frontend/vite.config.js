@@ -8,18 +8,18 @@ const outDir = path.resolve(import.meta.dirname, '../internal/web/dist');
 const BACKEND_TARGET = 'http://localhost:2053';
 
 function resolveDBPath() {
-  const envFolder = process.env.XUI_DB_FOLDER;
+  const envFolder = process.env.ZUI_DB_FOLDER;
   if (envFolder) {
     const abs = path.isAbsolute(envFolder)
       ? envFolder
       : path.resolve(import.meta.dirname, '..', envFolder);
-    return path.join(abs, 'x-ui.db');
+    return path.join(abs, 'z-ui.db');
   }
-  const repoSubDB = path.resolve(import.meta.dirname, '..', 'x-ui', 'x-ui.db');
+  const repoSubDB = path.resolve(import.meta.dirname, '..', 'z-ui', 'z-ui.db');
   if (fs.existsSync(repoSubDB)) return repoSubDB;
-  const repoDB = path.resolve(import.meta.dirname, '..', 'x-ui.db');
+  const repoDB = path.resolve(import.meta.dirname, '..', 'z-ui.db');
   if (fs.existsSync(repoDB)) return repoDB;
-  return '/etc/x-ui/x-ui.db';
+  return '/etc/z-ui/z-ui.db';
 }
 
 const PANEL_API_PREFIXES = ['panel/api/', 'panel/csrf-token'];
@@ -65,7 +65,7 @@ function readPanelVersion() {
 // already injects webBasePath and version at runtime in production.
 function injectBasePathPlugin() {
   return {
-    name: 'xui-inject-base-path',
+    name: 'zui-inject-base-path',
     apply: 'serve',
     transformIndexHtml(html) {
       const basePath = refreshBasePath();
@@ -81,7 +81,7 @@ function injectBasePathPlugin() {
 // own loader, breaking ES-module semantics; data-cfasync="false" opts out.
 function rocketLoaderOptOutPlugin() {
   return {
-    name: 'xui-rocket-loader-opt-out',
+    name: 'zui-rocket-loader-opt-out',
     apply: 'build',
     transformIndexHtml(html) {
       return html.replaceAll('<script ', '<script data-cfasync="false" ');
@@ -151,56 +151,6 @@ function makeBackendProxy(target) {
   };
 }
 
-// Deps only reachable through swagger-ui-react (verified via `npm ls`). The
-// catch-all `vendor` chunk would otherwise eager-load them on first paint,
-// although the api-docs page is the only lazy route importing them.
-const SWAGGER_ONLY_DEPS = [
-  '@babel/runtime-corejs3',
-  '@scarf/scarf',
-  '@swagger-api/apidom-',
-  '@swaggerexpert/',
-  'base64-js',
-  'buffer',
-  'classnames',
-  'css.escape',
-  'deep-extend',
-  'dompurify',
-  'fast-json-patch',
-  'highlight.js',
-  'highlightjs-vue',
-  'ieee754',
-  'immutable',
-  'js-file-download',
-  'js-yaml',
-  'lodash',
-  'lowlight',
-  'neotraverse',
-  'node-abort-controller',
-  'openapi-path-templating',
-  'openapi-server-url-templating',
-  'prismjs',
-  'prop-types',
-  'ramda',
-  'ramda-adjunct',
-  'randexp',
-  'react-copy-to-clipboard',
-  'react-debounce-input',
-  'react-immutable-proptypes',
-  'react-immutable-pure-component',
-  'react-inspector',
-  'react-redux',
-  'react-syntax-highlighter',
-  'redux',
-  'redux-immutable',
-  'remarkable',
-  'reselect',
-  'serialize-error',
-  'sha.js',
-  'url-parse',
-  'xml',
-  'xml-but-prettier',
-  'zenscroll',
-];
 
 export default defineConfig({
   plugins: [react(), injectBasePathPlugin(), rocketLoaderOptOutPlugin()],
@@ -226,16 +176,15 @@ export default defineConfig({
     // production sourcemaps (~18MB across 112 files, 72% of dist) ship inside
     // every release build. Nothing consumes them there; `npm run dev` serves
     // its own maps regardless of this setting. To debug a minified bundle
-    // (including the XUI_DEBUG serve-from-disk path), build once with
-    // XUI_SOURCEMAP=true — no tracked-file edit to accidentally commit.
-    sourcemap: process.env.XUI_SOURCEMAP === 'true',
+    // (including the ZUI_DEBUG serve-from-disk path), build once with
+    // ZUI_SOURCEMAP=true — no tracked-file edit to accidentally commit.
+    sourcemap: process.env.ZUI_SOURCEMAP === 'true',
     target: 'es2020',
     chunkSizeWarningLimit: 1500,
     rollupOptions: {
       input: {
         index: path.resolve(import.meta.dirname, 'index.html'),
         login: path.resolve(import.meta.dirname, 'login.html'),
-        subpage: path.resolve(import.meta.dirname, 'subpage.html'),
       },
       output: {
         manualChunks(id) {
@@ -265,16 +214,9 @@ export default defineConfig({
             || id.includes('/node_modules/@codemirror/')
             || id.includes('/node_modules/@lezer/')
           ) return 'vendor-codemirror';
-          if (id.includes('/node_modules/persian-calendar-suite/')) return 'vendor-jalali';
           if (id.includes('/node_modules/otpauth/')) return 'vendor-otpauth';
           if (id.includes('/node_modules/@tanstack/')) return 'vendor-tanstack';
           if (id.includes('/node_modules/react-router')) return 'vendor-router';
-          if (
-            id.includes('/node_modules/swagger-ui-react/')
-            || id.includes('/node_modules/swagger-ui/')
-            || id.includes('/node_modules/swagger-client/')
-            || SWAGGER_ONLY_DEPS.some((dep) => id.includes(`/node_modules/${dep}/`))
-          ) return 'vendor-swagger';
           if (id.includes('/node_modules/uplot/')) return 'vendor-uplot';
           if (id.includes('dayjs')) return 'vendor-dayjs';
           return 'vendor';
@@ -286,7 +228,7 @@ export default defineConfig({
     port: 5173,
     strictPort: true,
     proxy: {
-      '^/(?:[^/]+/)?(login|logout|getTwoFactorEnable|csrf-token|sponsors|panel|server)(?:/|$)': makeBackendProxy(BACKEND_TARGET),
+      '^/(?:[^/]+/)?(login|logout|getTwoFactorEnable|csrf-token|panel|server)(?:/|$)': makeBackendProxy(BACKEND_TARGET),
       '^/$': makeBackendProxy(BACKEND_TARGET),
       '^/[^/]+/$': makeBackendProxy(BACKEND_TARGET),
       '^/(?:[^/]+/)?ws$': {

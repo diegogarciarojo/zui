@@ -132,7 +132,10 @@
     "themeLight": "浅色",
     "themeDark": "深色",
     "themeUltraDark": "极致深色",
-    "themeSystem": "跟随系统"
+    "themeSystem": "跟随系统",
+    "proxies": "Proxies",
+    "betterwaking": "betterWaking",
+    "zenith": "ZenithProxy admin"
   },
   "pages": {
     "login": {
@@ -304,7 +307,24 @@
       "importKeepHostSettings": "保留本机设置",
       "importKeepHostSettingsDesc": "保留本面板的监听地址、端口、基础路径、证书和节点身份，而不是使用上传文件中的值。 也会保留网络流量接口选择。",
       "logLines": "行数",
-      "timeRange": "时间范围"
+      "timeRange": "时间范围",
+      "fleet": "ZenithProxy fleet",
+      "fleetSub": "Accounts in game vs linked",
+      "inGame": "In game",
+      "linked": "Linked",
+      "queue2b2t": "2b2t queue",
+      "newWait": "New wait",
+      "proxiesQueued": "Proxies in queue",
+      "bwManaging": "betterWaking manages {count}",
+      "bwOff": "betterWaking off",
+      "runPlanner": "Run planner",
+      "runPlannerOffHint": "Turn betterWaking on to run the planner",
+      "plannerRan": "Planner ran",
+      "bwState": {
+        "running": "Running",
+        "paused": "Paused",
+        "off": "Off"
+      }
     },
     "inbounds": {
       "totalDownUp": "总上传 / 下载",
@@ -1208,7 +1228,23 @@
       "hostRules": "Host rules",
       "hostRulesHint": "Select the host rules every client in this group should receive. These replace the inbound's default host pool for members; other clients are unaffected.",
       "hostRulesPlaceholder": "Select host rules",
-      "hostRulesSaved": "Host rules updated for {name}."
+      "hostRulesSaved": "Host rules updated for {name}.",
+      "add": "Add group",
+      "edit": "Edit group",
+      "desc": "Group proxies that should play on the same schedule. Each group has its own betterWaking mode.",
+      "empty": "No groups yet",
+      "none": "No group",
+      "members": "{count} proxies",
+      "membersLabel": "Proxies",
+      "membersDesc": "A proxy belongs to one group; picking it here moves it from its current group.",
+      "bwEnabled": "betterWaking for this group",
+      "bwEnabledDesc": "Only proxies with betterWaking turned on are managed.",
+      "bwOff": "betterWaking off",
+      "deleteConfirm": "Delete the group {name}? Its proxies move to no group.",
+      "toasts": {
+        "saved": "Group saved",
+        "deleted": "Group deleted"
+      }
     },
     "nodes": {
       "restartXray": "重启 Xray",
@@ -1637,7 +1673,9 @@
         "apiTokenEmpty": "暂无令牌 — 创建一个用于认证机器人或远程面板。",
         "apiTokenDeleteWarning": "使用此令牌的任何调用方将立即无法认证。",
         "apiTokenCreatedTitle": "令牌已创建",
-        "apiTokenCreatedNotice": "请立即复制此令牌。出于安全考虑，它不会以可读形式存储，也不会再次显示。"
+        "apiTokenCreatedNotice": "请立即复制此令牌。出于安全考虑，它不会以可读形式存储，也不会再次显示。",
+        "apiToken": "API token",
+        "apiTokenHint": "Send it as Authorization: Bearer <token> to the /panel/api routes."
       },
       "toasts": {
         "modifySettings": "参数已更改。",
@@ -1723,7 +1761,8 @@
       "subShowIdentityOnAllLinks": "在每个链接上显示身份",
       "subShowIdentityOnAllLinksDesc": "启用后，{{EMAIL}} 和 {{USERNAME}} 会保留在每条订阅正文备注中。用量相关变量仍仅出现在第一条链接。",
       "validation": {
-        "pathLeadingSlash": "路径必须以 / 开头"
+        "pathLeadingSlash": "路径必须以 / 开头",
+        "zenlaceUrl": "Must start with http:// or https://"
       },
       "secretClear": "清除",
       "secretClearUndo": "撤销清除",
@@ -2035,7 +2074,14 @@
       "wechatReportTime": "报告时间",
       "wechatReportTimeDesc": "使用 Cron 表达式或 @daily 等预设。",
       "wechatEvents": "事件告警",
-      "wechatEventsDesc": "选择需要发送微信通知的面板事件，并设置告警阈值。"
+      "wechatEventsDesc": "选择需要发送微信通知的面板事件，并设置告警阈值。",
+      "zenlace": "Zenlace",
+      "zenlacePublicUrl": "Public panel URL",
+      "zenlacePublicUrlDesc": "Address the proxies use to reach the panel, e.g. https://panel.example.com:2053/path/. Empty uses the address of the browser that generates the token.",
+      "zenlacePinCert": "Pin the panel certificate",
+      "zenlacePinCertDesc": "Tokens carry the SHA-256 of the panel certificate so proxies trust a self-signed certificate.",
+      "zenithTimeZone": "ZenithProxy time zone",
+      "zenithTimeZoneDesc": "Time zone used for anchor times and activeHours on the proxies."
     },
     "xray": {
       "importRules": "导入规则",
@@ -2699,6 +2745,159 @@
       "visit": "访问",
       "yourBrand": "您的品牌展示位",
       "yourBrandText": "让每天打开 3X-UI 的数千名服务器管理员看到您的公司。"
+    },
+    "proxies": {
+      "account": "Account",
+      "group": "Group",
+      "allGroups": "All groups",
+      "remark": "Remark",
+      "sortIndex": "Sort order",
+      "searchPlaceholder": "Name, IP, group, UUID…",
+      "counts": "{linked} online of {total}",
+      "selected": "{count} selected",
+      "bwOn": "betterWaking on",
+      "bwOff": "betterWaking off",
+      "moveToGroup": "Move to group",
+      "runCommand": "Run command",
+      "empty": "No proxy is linked yet. Generate a token and run .zLK zenlace <token> on each ZenithProxy.",
+      "offline": "Not talking to the panel",
+      "disconnected": "Disconnected",
+      "connected": "Connected",
+      "inQueue": "In queue · {pos}",
+      "inGame": "In game · {time}",
+      "prioAuto": "Auto",
+      "regular": "Regular",
+      "prioSource": "Prio detected by: {source}",
+      "history": "History",
+      "refresh": "Refresh",
+      "unlink": "Unlink",
+      "unlinkTitle": "Unlink {name}?",
+      "unlinkDesc": "The proxy forgets its key and stops talking to the panel until it is linked again with a new token.",
+      "copyIp": "Copy IP",
+      "linkProxy": "Link a proxy",
+      "when": "When",
+      "source": "Source",
+      "event": "Event",
+      "detail": "Detail",
+      "tokenTitle": "Link token (zenlace)",
+      "tokenDesc": "One token links any number of proxies while it is valid. A linked proxy stays linked until you unlink it here, even after the token expires.",
+      "tokenActive": "Active",
+      "tokenNone": "No active token",
+      "tokenCreated": "Created",
+      "tokenExpires": "Expires",
+      "tokenRevoked": "Revoked",
+      "tokenUses": "Proxies linked",
+      "tokenValidity": "Validity",
+      "tokenUnit": "Unit",
+      "hours": "hours",
+      "days": "days",
+      "tokenGenerate": "Generate token",
+      "tokenRegenerate": "Generate a new token",
+      "tokenRevoke": "Revoke",
+      "tokenRevokeConfirm": "Revoke the token? Linked proxies stay linked.",
+      "tokenShownOnce": "Copy it now: the token is shown only once.",
+      "tokenHowTo": "Send this in the ZenithProxy terminal or Discord channel of each proxy:",
+      "tokenPanelUrl": "The proxies will connect to {url}",
+      "toasts": {
+        "saved": "Proxy saved",
+        "unlinked": "Proxy unlinked",
+        "commandFailed": "The command failed",
+        "noTree": "This proxy has not sent its command list yet",
+        "tokenFailed": "Could not generate the token",
+        "tokenRevoked": "Token revoked"
+      }
+    },
+    "betterwaking": {
+      "desc": "betterWaking plans when each selected proxy joins the 2b2t queue so the accounts play as much as possible: it uses the live queue ETA, never throws away a queue that is almost done and changes plans one step at a time after unexpected disconnects. Proxies that do not talk to the panel, prio accounts and proxies without betterWaking are left alone.",
+      "enabled": "betterWaking enabled",
+      "on": "On",
+      "off": "Off",
+      "generalPlan": "General plan",
+      "generalDesc": "Applies to selected proxies that are not in a group.",
+      "managed": "Managed proxies",
+      "managedDesc": "Choose which proxies betterWaking manages. Prio accounts are excluded automatically; set prio by hand on the Proxies page if detection is wrong.",
+      "model": "Queue model",
+      "cycle": "Full cycle",
+      "sessionLimit": "Session limit",
+      "velocity": "Queue speed",
+      "equation": "Wait equation",
+      "source": "Source",
+      "queueAt": "Queue read at",
+      "storm": "Restart or mass kick detected: plans paused until {until}",
+      "paused": "Disruptive actions paused until {until}",
+      "lastTick": "Last plan: {at}",
+      "noMembers": "No managed proxies in this plan",
+      "phaseTitle": "Phase",
+      "nextStart": "Next session",
+      "offset": "Offset",
+      "decisions": "Pending actions",
+      "action": "Action",
+      "reason": "Reason",
+      "phase": {
+        "playing": "In game",
+        "queued": "In queue",
+        "held": "Waiting",
+        "reconnecting": "Reconnecting",
+        "idle": "Idle",
+        "unknown": "Unknown",
+        "excluded": "Excluded"
+      },
+      "mode": {
+        "spread": "Spread",
+        "together": "All together",
+        "staggered": "Staggered",
+        "maxPlaytime": "Connected most of the time"
+      },
+      "modeDesc": {
+        "spread": "Sessions are spread evenly across the day so some account is always in game.",
+        "together": "All accounts of the plan play at the same time, aligned to the anchor times.",
+        "staggered": "Accounts start one after another, separated by the spacing below.",
+        "maxPlaytime": "Each account reconnects as soon as possible; betterWaking only avoids wasting queues."
+      },
+      "cfg": {
+        "mode": "Mode",
+        "anchors": "Anchor times",
+        "anchorsDesc": "HH:MM in the panel time zone, e.g. 16:00. Sessions start around these times.",
+        "spacingMin": "Spacing",
+        "spacingMinDesc": "Minutes between the starts of consecutive accounts.",
+        "toleranceMin": "Tolerance",
+        "toleranceMinDesc": "How far from its slot an account may drift before betterWaking corrects it.",
+        "resetMaxInvestMin": "Max queue to give up",
+        "resetMaxInvestMinDesc": "betterWaking never drops a queue that has already waited longer than this.",
+        "dailyBudgetMin": "Daily correction budget",
+        "dailyBudgetMinDesc": "Most playtime per account per day that corrections may cost.",
+        "actionCooldownMin": "Cooldown",
+        "actionCooldownMinDesc": "Minimum minutes between two disruptive actions (disconnects) in the same plan: one at a time.",
+        "idleConnectMin": "Idle connect",
+        "idleConnectMinDesc": "Minutes an idle account waits before betterWaking connects it."
+      },
+      "toasts": {
+        "saved": "betterWaking saved"
+      }
+    },
+    "zenith": {
+      "desc": "Everything the ZenithProxy Discord commands do, from the panel. The forms are built from the command list each proxy sends, so new commands and plugins show up on their own.",
+      "pickProxies": "Choose one or more proxies",
+      "noProxy": "Choose a proxy to see its commands",
+      "mixedTrees": "The selected proxies run different ZenithProxy versions or plugins; the form uses the first one's commands.",
+      "commands": "Commands",
+      "searchCommands": "Search commands",
+      "pickCommand": "Command",
+      "pickCommandDesc": "Pick a command on the left",
+      "aliases": "Aliases",
+      "noVariants": "This command has no form; use the console.",
+      "variant": "Form",
+      "run": "Run",
+      "console": "Console",
+      "errors": {
+        "required": "Required",
+        "number": "Must be a number",
+        "integer": "Must be a whole number",
+        "min": "Must be at least {min}",
+        "max": "Must be at most {max}",
+        "word": "Must be a single word without spaces",
+        "enum": "Pick one of the listed values"
+      }
     }
   },
   "tgbot": {

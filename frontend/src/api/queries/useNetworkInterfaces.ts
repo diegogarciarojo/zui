@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 
-import { NetworkInterfacesResponseSchema } from '@/generated/zod';
+import { NetworkInterfacesResponseSchema } from '@/schemas/panel';
 import { keys } from '@/api/queryKeys';
 import { HttpUtil } from '@/utils';
 
