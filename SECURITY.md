@@ -1,26 +1,22 @@
-# Security Policy
+# Política de seguridad
 
-## Reporting a vulnerability
+## Reportar una vulnerabilidad
 
-Do not open a public issue for anything you believe is exploitable — an
-authentication bypass, remote code execution, injection, secret or
-credential exposure, privilege escalation. A public report gives attackers
-a head start against every 3x-ui deployment.
+No abras un issue público para algo que creas explotable (saltarse la
+autenticación, ejecución remota de código, inyección, exposición de tokens de
+Z-LK o de credenciales, escalada de privilegios). Usa el reporte privado de
+GitHub: pestaña **Security** del repositorio → **Report a vulnerability**.
+Incluye la versión de Z-UI, los pasos para reproducirlo y el impacto.
 
-Instead, use GitHub's private vulnerability reporting: open this
-repository's **Security** tab and click **Report a vulnerability**. Include
-the affected 3x-ui version, reproduction steps, and the impact you see.
-You will receive replies in the advisory thread.
+## Recomendaciones de despliegue
 
-If you cannot use GitHub's private reporting, email the security contact
-at ho3ein.sanaei@gmail.com. Automated reports from Anthropic's OSS Scanner
-also go to this address.
+- Z-UI controla todos tus proxies: ponlo detrás de HTTPS (opción SSL del menú
+  `z-ui`) y usa una ruta web aleatoria, usuario y contraseña fuertes y 2FA.
+- Los tokens de vinculación (`.zLK zenlace <token>`) dan acceso de
+  vinculación mientras sean válidos: genera tokens de vida corta y revócalos al
+  terminar.
+- Un proxy desvinculado desde el panel deja de aceptar órdenes de Z-UI.
 
-There is no bug-bounty program. Fixes ship in the next release, and the
-advisory is published after a fixed version is available.
+## Versiones soportadas
 
-## Supported versions
-
-Only the latest release receives security fixes. Update with the install
-script or your package channel and confirm the problem still exists before
-reporting.
+Solo la última versión recibe correcciones de seguridad.

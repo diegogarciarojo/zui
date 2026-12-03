@@ -8,14 +8,14 @@
       "args": [
         "build",
         "-o",
-        "bin/3x-ui",
+        "bin/Z-UI",
         "./main.go"
       ],
       "windows": {
         "args": [
           "build",
           "-o",
-          "bin/3x-ui.exe",
+          "bin/Z-UI.exe",
           "./main.go"
         ]
       },
@@ -41,7 +41,7 @@
       "options": {
         "cwd": "${workspaceFolder}",
         "env": {
-          "XUI_DEBUG": "true"
+          "ZUI_DEBUG": "true"
         }
       },
       "problemMatcher": [
@@ -343,19 +343,6 @@
       "group": "build"
     },
     {
-      "label": "frontend: gen",
-      "type": "shell",
-      "command": "npm",
-      "args": [
-        "run",
-        "gen"
-      ],
-      "options": {
-        "cwd": "${workspaceFolder}/frontend"
-      },
-      "problemMatcher": []
-    },
-    {
       "label": "frontend: lint",
       "type": "shell",
       "command": "npm",
@@ -417,32 +404,6 @@
       "problemMatcher": [
         "$tsc"
       ]
-    },
-    {
-      "label": "frontend: gen:zod",
-      "type": "shell",
-      "command": "npm",
-      "args": [
-        "run",
-        "gen:zod"
-      ],
-      "options": {
-        "cwd": "${workspaceFolder}/frontend"
-      },
-      "problemMatcher": []
-    },
-    {
-      "label": "frontend: gen:api",
-      "type": "shell",
-      "command": "npm",
-      "args": [
-        "run",
-        "gen:api"
-      ],
-      "options": {
-        "cwd": "${workspaceFolder}/frontend"
-      },
-      "problemMatcher": []
     },
     {
       "label": "build: full (frontend + go)",

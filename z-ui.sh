@@ -82,21 +82,19 @@ os_version=""
 os_version=$(grep "^VERSION_ID" /etc/os-release | cut -d '=' -f2 | tr -d '"' | tr -d '.')
 
 running_in_docker="false"
-if [[ -f /.dockerenv ]] || [[ "${XUI_IN_DOCKER}" == "true" ]]; then
+if [[ -f /.dockerenv ]] || [[ "${ZUI_IN_DOCKER}" == "true" ]]; then
     running_in_docker="true"
 fi
 
 # Declare Variables
 if [[ "${running_in_docker}" == "true" ]]; then
-    xui_folder="${XUI_MAIN_FOLDER:=/app}"
+    zui_folder="${ZUI_MAIN_FOLDER:=/app}"
 else
-    xui_folder="${XUI_MAIN_FOLDER:=/usr/local/x-ui}"
+    zui_folder="${ZUI_MAIN_FOLDER:=/usr/local/z-ui}"
 fi
-xui_service="${XUI_SERVICE:=/etc/systemd/system}"
-log_folder="${XUI_LOG_FOLDER:=/var/log/x-ui}"
+zui_service="${ZUI_SERVICE:=/etc/systemd/system}"
+log_folder="${ZUI_LOG_FOLDER:=/var/log/z-ui}"
 mkdir -p "${log_folder}"
-iplimit_log_path="${log_folder}/3xipl.log"
-iplimit_banned_log_path="${log_folder}/3xipl-banned.log"
 
 confirm() {
     if [[ $# -gt 1 ]]; then
@@ -115,7 +113,7 @@ confirm() {
 }
 
 confirm_restart() {
-    confirm "Restart the panel, Attention: Restarting the panel will also restart xray" "y"
+    confirm "Restart the panel" "y"
     if [[ $? == 0 ]]; then
         restart
     else
@@ -129,7 +127,7 @@ before_show_menu() {
 }
 
 install() {
-    bash <(curl -Ls https://raw.githubusercontent.com/MHSanaei/3x-ui/main/install.sh)
+    bash <(curl -Ls https://raw.githubusercontent.com/OWNER/z-ui/main/install.sh)
     if [[ $? == 0 ]]; then
         if [[ $# == 0 ]]; then
             start
@@ -140,7 +138,7 @@ install() {
 }
 
 update() {
-    confirm "This function will update all x-ui components to the latest version, and the data will not be lost. Do you want to continue?" "y"
+    confirm "This function will update all z-ui components to the latest version, and the data will not be lost. Do you want to continue?" "y"
     if [[ $? != 0 ]]; then
         LOGE "Cancelled"
         if [[ $# == 0 ]]; then
@@ -148,7 +146,7 @@ update() {
         fi
         return 0
     fi
-    bash <(curl -Ls https://raw.githubusercontent.com/MHSanaei/3x-ui/main/update.sh)
+    bash <(curl -Ls https://raw.githubusercontent.com/OWNER/z-ui/main/update.sh)
     if [[ $? == 0 ]]; then
         LOGI "Update is complete, Panel has automatically restarted "
         before_show_menu
@@ -156,7 +154,7 @@ update() {
 }
 
 update_dev() {
-    confirm "This will update x-ui to the latest DEV commit (the rolling 'dev-latest' build, not a stable release). Your data is preserved. Continue?" "y"
+    confirm "This will update z-ui to the latest DEV commit (the rolling 'dev-latest' build, not a stable release). Your data is preserved. Continue?" "y"
     if [[ $? != 0 ]]; then
         LOGE "Cancelled"
         if [[ $# == 0 ]]; then
@@ -164,23 +162,23 @@ update_dev() {
         fi
         return 0
     fi
-    # XUI_UPDATE_TAG tells update.sh to install the dev-latest pre-release
+    # ZUI_UPDATE_TAG tells update.sh to install the dev-latest pre-release
     # instead of the latest stable tag.
-    XUI_UPDATE_TAG="dev-latest" bash <(curl -Ls https://raw.githubusercontent.com/MHSanaei/3x-ui/main/update.sh)
+    ZUI_UPDATE_TAG="dev-latest" bash <(curl -Ls https://raw.githubusercontent.com/OWNER/z-ui/main/update.sh)
     if [[ $? == 0 ]]; then
         LOGI "Dev update is complete, Panel has automatically restarted "
         before_show_menu
     fi
 }
 
-replace_xui_script() {
+replace_zui_script() {
     local url="$1"
     local use_if_modified_since="$2"
-    local temp_file="/usr/bin/x-ui-temp.$$"
+    local temp_file="/usr/bin/z-ui-temp.$$"
 
     rm -f "$temp_file"
     if [[ "$use_if_modified_since" == "true" ]]; then
-        curl -fLRo "$temp_file" -z /usr/bin/x-ui "$url"
+        curl -fLRo "$temp_file" -z /usr/bin/z-ui "$url"
     else
         curl -fLRo "$temp_file" "$url"
     fi
@@ -191,20 +189,20 @@ replace_xui_script() {
 
     if [[ ! -s "$temp_file" ]]; then
         rm -f "$temp_file"
-        # -z above means "not modified since /usr/bin/x-ui" rather than a
+        # -z above means "not modified since /usr/bin/z-ui" rather than a
         # real failure, so an empty download here is success, not an error.
         [[ "$use_if_modified_since" == "true" ]] && return 0
         return 1
     fi
 
-    mv -f "$temp_file" /usr/bin/x-ui
+    mv -f "$temp_file" /usr/bin/z-ui
     if [[ $? != 0 ]]; then
         rm -f "$temp_file"
         return 1
     fi
     # The move already landed the new script; a transient chmod failure here
     # shouldn't make callers think the whole replace failed.
-    chmod +x /usr/bin/x-ui
+    chmod +x /usr/bin/z-ui
     return 0
 }
 
@@ -212,12 +210,12 @@ replace_xui_script() {
 # tag; fall back to main only when no script is published for the version.
 installed_script_url() {
     local ver
-    ver=$("${xui_folder}/x-ui" -v 2> /dev/null | tr -d '[:space:]')
-    if [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && curl -fsIL -o /dev/null "https://raw.githubusercontent.com/MHSanaei/3x-ui/v${ver}/x-ui.sh"; then
-        echo "https://raw.githubusercontent.com/MHSanaei/3x-ui/v${ver}/x-ui.sh"
+    ver=$("${zui_folder}/z-ui" -v 2> /dev/null | tr -d '[:space:]')
+    if [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] && curl -fsIL -o /dev/null "https://raw.githubusercontent.com/OWNER/z-ui/v${ver}/z-ui.sh"; then
+        echo "https://raw.githubusercontent.com/OWNER/z-ui/v${ver}/z-ui.sh"
     else
-        echo -e "${yellow}No x-ui.sh published for the installed version (${ver:-unknown}), using main${plain}" >&2
-        echo "https://raw.githubusercontent.com/MHSanaei/3x-ui/main/x-ui.sh"
+        echo -e "${yellow}No z-ui.sh published for the installed version (${ver:-unknown}), using main${plain}" >&2
+        echo "https://raw.githubusercontent.com/OWNER/z-ui/main/z-ui.sh"
     fi
 }
 
@@ -232,8 +230,8 @@ update_menu() {
         return 0
     fi
 
-    if replace_xui_script "$(installed_script_url)" "false"; then
-        chmod +x ${xui_folder}/x-ui.sh
+    if replace_zui_script "$(installed_script_url)" "false"; then
+        chmod +x ${zui_folder}/z-ui.sh
         echo -e "${green}Update successful. The panel has automatically restarted.${plain}"
         exit 0
     else
@@ -251,7 +249,7 @@ legacy_version() {
         exit 1
     fi
     # Use the entered panel version in the download link
-    install_command="bash <(curl -Ls "https://raw.githubusercontent.com/mhsanaei/3x-ui/v$tag_version/install.sh") v$tag_version"
+    install_command="bash <(curl -Ls "https://raw.githubusercontent.com/OWNER/z-ui/v$tag_version/install.sh") v$tag_version"
 
     echo "Downloading and installing panel version $tag_version..."
     eval $install_command
@@ -263,22 +261,22 @@ delete_script() {
     exit 1
 }
 
-xui_env_file_path() {
+zui_env_file_path() {
     case "${release}" in
         ubuntu | debian | armbian)
-            echo "/etc/default/x-ui"
+            echo "/etc/default/z-ui"
             ;;
         arch | manjaro | parch | alpine)
-            echo "/etc/conf.d/x-ui"
+            echo "/etc/conf.d/z-ui"
             ;;
         *)
-            echo "/etc/sysconfig/x-ui"
+            echo "/etc/sysconfig/z-ui"
             ;;
     esac
 }
 
 uninstall() {
-    confirm "Are you sure you want to uninstall the panel? xray will also uninstalled!" "n"
+    confirm "Are you sure you want to uninstall the panel?" "n"
     if [[ $? != 0 ]]; then
         if [[ $# == 0 ]]; then
             show_menu
@@ -287,32 +285,32 @@ uninstall() {
     fi
 
     if [[ $release == "alpine" ]]; then
-        rc-service x-ui stop
-        rc-update del x-ui
-        rm /etc/init.d/x-ui -f
+        rc-service z-ui stop
+        rc-update del z-ui
+        rm /etc/init.d/z-ui -f
     else
-        systemctl stop x-ui
-        systemctl disable x-ui
-        rm ${xui_service}/x-ui.service -f
+        systemctl stop z-ui
+        systemctl disable z-ui
+        rm ${zui_service}/z-ui.service -f
         # The sandbox drop-in generated by install.sh/update.sh lives beside the
-        # unit; leaving it behind would keep an empty x-ui.service.d around and
+        # unit; leaving it behind would keep an empty z-ui.service.d around and
         # silently re-apply on a later install of another unit of the same name.
         # Local drop-ins the operator added go with it, which is what an
         # uninstall is expected to do.
-        rm -rf -- "${xui_service}/x-ui.service.d"
+        rm -rf -- "${zui_service}/z-ui.service.d"
         systemctl daemon-reload
         systemctl reset-failed
     fi
 
     local panel_used_postgres="false"
     local db_env_file
-    db_env_file="$(xui_env_file_path)"
-    if [[ -r "$db_env_file" ]] && grep -q '^XUI_DB_TYPE=postgres' "$db_env_file"; then
+    db_env_file="$(zui_env_file_path)"
+    if [[ -r "$db_env_file" ]] && grep -q '^ZUI_DB_TYPE=postgres' "$db_env_file"; then
         panel_used_postgres="true"
     fi
 
-    rm /etc/x-ui/ -rf
-    rm ${xui_folder}/ -rf
+    rm /etc/z-ui/ -rf
+    rm ${zui_folder}/ -rf
     rm -f "$db_env_file"
 
     if [[ "$panel_used_postgres" == "true" ]] && postgresql_installed; then
@@ -322,7 +320,7 @@ uninstall() {
     echo ""
     echo -e "Uninstalled Successfully.\n"
     echo "If you need to install this panel again, you can use below command:"
-    echo -e "${green}bash <(curl -Ls https://raw.githubusercontent.com/mhsanaei/3x-ui/master/install.sh)${plain}"
+    echo -e "${green}bash <(curl -Ls https://raw.githubusercontent.com/OWNER/z-ui/main/install.sh)${plain}"
     echo ""
     # Trap the SIGTERM signal
     trap delete_script SIGTERM
@@ -345,15 +343,15 @@ reset_user() {
 
     read -rp "Do you want to disable currently configured two-factor authentication? (y/n): " twoFactorConfirm
     if [[ $twoFactorConfirm != "y" && $twoFactorConfirm != "Y" ]]; then
-        ${xui_folder}/x-ui setting -username "${config_account}" -password "${config_password}" > /dev/null 2>&1
+        ${zui_folder}/z-ui setting -username "${config_account}" -password "${config_password}" > /dev/null 2>&1
     else
-        ${xui_folder}/x-ui setting -username "${config_account}" -password "${config_password}" -resetTwoFactor=true > /dev/null 2>&1
+        ${zui_folder}/z-ui setting -username "${config_account}" -password "${config_password}" -resetTwoFactor=true > /dev/null 2>&1
         echo -e "Two factor authentication has been disabled."
     fi
 
     echo -e "Panel login username has been reset to: ${green} ${config_account} ${plain}"
     echo -e "Panel login password has been reset to: ${green} ${config_password} ${plain}"
-    echo -e "${green} Please use the new login username and password to access the X-UI panel. Also remember them! ${plain}"
+    echo -e "${green} Please use the new login username and password to access the Z-UI panel. Also remember them! ${plain}"
     confirm_restart
 }
 
@@ -389,7 +387,7 @@ confirm_menu_webbasepath() {
 # absolute, normalized path record and reject reported getter failures as well.
 read_menu_webbasepath() {
     local settings path
-    settings=$("${xui_folder}/x-ui" setting -show 2>&1) || return 1
+    settings=$("${zui_folder}/z-ui" setting -show 2>&1) || return 1
     path=$(awk '
         /^(Database initialization failed:|get .* failed, error info:)/ {failed = 1}
         /^webBasePath: / {count++; value = $0; sub(/^webBasePath: /, "", value)}
@@ -457,7 +455,7 @@ reset_webbasepath() {
         return 0
     fi
 
-    if ! settings_output=$("${xui_folder}/x-ui" setting -webBasePath "${config_webBasePath}" 2>&1) ||
+    if ! settings_output=$("${zui_folder}/z-ui" setting -webBasePath "${config_webBasePath}" 2>&1) ||
         ! grep -Fxq 'Base URI path set successfully' <<< "$settings_output"; then
         printf '%s\n' "$settings_output" >&2
         echo 'Failed to update the Web Base Path; the panel was not restarted.' >&2
@@ -480,13 +478,13 @@ reset_config() {
         fi
         return 0
     fi
-    ${xui_folder}/x-ui setting -reset
+    ${zui_folder}/z-ui setting -reset
     echo -e "All panel settings have been reset to default."
     restart
 }
 
 check_config() {
-    local info=$(${xui_folder}/x-ui setting -show true)
+    local info=$(${zui_folder}/z-ui setting -show true)
     if [[ $? != 0 ]]; then
         LOGE "get current settings error, please check logs"
         show_menu
@@ -495,20 +493,20 @@ check_config() {
     LOGI "${info}"
 
     local db_env_file
-    db_env_file="$(xui_env_file_path)"
-    if [[ -r "$db_env_file" ]] && grep -q '^XUI_DB_TYPE=postgres' "$db_env_file"; then
+    db_env_file="$(zui_env_file_path)"
+    if [[ -r "$db_env_file" ]] && grep -q '^ZUI_DB_TYPE=postgres' "$db_env_file"; then
         local dsn
-        dsn="$(grep -E '^XUI_DB_DSN=' "$db_env_file" | head -1 | cut -d= -f2-)"
+        dsn="$(grep -E '^ZUI_DB_DSN=' "$db_env_file" | head -1 | cut -d= -f2-)"
         local dsn_safe
         dsn_safe="$(echo "$dsn" | sed -E 's|(://[^:/@]+:)[^@]+@|\1****@|')"
         echo -e "${green}Database: PostgreSQL — ${dsn_safe}${plain}"
     else
-        echo -e "${green}Database: SQLite (/etc/x-ui/x-ui.db)${plain}"
+        echo -e "${green}Database: SQLite (/etc/z-ui/z-ui.db)${plain}"
     fi
 
     local existing_webBasePath=$(echo "$info" | grep -Eo 'webBasePath: .+' | awk '{print $2}')
     local existing_port=$(echo "$info" | grep -Eo 'port: .+' | awk '{print $2}')
-    local existing_cert=$(${xui_folder}/x-ui setting -getCert true | grep 'cert:' | awk -F': ' '{print $2}' | tr -d '[:space:]')
+    local existing_cert=$(${zui_folder}/z-ui setting -getCert true | grep 'cert:' | awk -F': ' '{print $2}' | tr -d '[:space:]')
     local URL_lists=(
         "https://api4.ipify.org"
         "https://ipv4.icanhazip.com"
@@ -593,7 +591,7 @@ set_port() {
         before_show_menu
     else
         local output
-        output=$(${xui_folder}/x-ui setting -port "${port}" 2>&1)
+        output=$(${zui_folder}/z-ui setting -port "${port}" 2>&1)
         echo "${output}"
         # The panel refuses a port one of its own inbounds listens on.
         if ! grep -Fxq "Port set successfully: ${port}" <<< "${output}"; then
@@ -622,14 +620,14 @@ start() {
             return 0
         fi
         if [[ $release == "alpine" ]]; then
-            rc-service x-ui start
+            rc-service z-ui start
         else
-            systemctl start x-ui
+            systemctl start z-ui
         fi
         sleep 2
         check_status
         if [[ $? == 0 ]]; then
-            LOGI "x-ui Started Successfully"
+            LOGI "z-ui Started Successfully"
         else
             LOGE "panel Failed to start, Probably because it takes longer than two seconds to start, Please check the log information later"
         fi
@@ -656,14 +654,14 @@ stop() {
             return 0
         fi
         if [[ $release == "alpine" ]]; then
-            rc-service x-ui stop
+            rc-service z-ui stop
         else
-            systemctl stop x-ui
+            systemctl stop z-ui
         fi
         sleep 2
         check_status
         if [[ $? == 1 ]]; then
-            LOGI "x-ui and xray stopped successfully"
+            LOGI "z-ui stopped successfully"
         else
             LOGE "Panel stop failed, Probably because the stop time exceeds two seconds, Please check the log information later"
         fi
@@ -676,17 +674,15 @@ stop() {
 
 restart() {
     if [[ "${running_in_docker}" == "true" ]]; then
-        if signal_xui HUP; then
-            sleep 1
-            signal_xui USR1
-            LOGI "Restart signal sent to the panel and xray-core."
+        if signal_zui HUP; then
+            LOGI "Restart signal sent to the panel."
         else
             LOGE "Could not find the running panel process to signal."
         fi
         sleep 2
         check_status
         if [[ $? == 0 ]]; then
-            LOGI "x-ui and xray Restarted successfully"
+            LOGI "z-ui Restarted successfully"
         else
             LOGE "Panel restart failed, Please check the log information later"
         fi
@@ -696,14 +692,14 @@ restart() {
         return 0
     fi
     if [[ $release == "alpine" ]]; then
-        rc-service x-ui restart
+        rc-service z-ui restart
     else
-        systemctl restart x-ui
+        systemctl restart z-ui
     fi
     sleep 2
     check_status
     if [[ $? == 0 ]]; then
-        LOGI "x-ui and xray Restarted successfully"
+        LOGI "z-ui Restarted successfully"
     else
         LOGE "Panel restart failed, Probably because it takes longer than two seconds to start, Please check the log information later"
     fi
@@ -712,32 +708,6 @@ restart() {
     fi
 }
 
-restart_xray() {
-    if [[ "${running_in_docker}" == "true" ]]; then
-        if signal_xui USR1; then
-            LOGI "xray-core Restart signal sent successfully, Please check the log information to confirm whether xray restarted successfully"
-        else
-            LOGE "Could not find the running panel process to signal."
-        fi
-        sleep 2
-        show_xray_status
-        if [[ $# == 0 ]]; then
-            before_show_menu
-        fi
-        return 0
-    fi
-    if [[ $release == "alpine" ]]; then
-        rc-service x-ui reload
-    else
-        systemctl reload x-ui
-    fi
-    LOGI "xray-core Restart signal sent successfully, Please check the log information to confirm whether xray restarted successfully"
-    sleep 2
-    show_xray_status
-    if [[ $# == 0 ]]; then
-        before_show_menu
-    fi
-}
 
 status() {
     if [[ "${running_in_docker}" == "true" ]]; then
@@ -748,9 +718,9 @@ status() {
         return 0
     fi
     if [[ $release == "alpine" ]]; then
-        rc-service x-ui status
+        rc-service z-ui status
     else
-        systemctl status x-ui -l
+        systemctl status z-ui -l
     fi
     if [[ $# == 0 ]]; then
         before_show_menu
@@ -767,14 +737,14 @@ enable() {
         return 0
     fi
     if [[ $release == "alpine" ]]; then
-        rc-update add x-ui default
+        rc-update add z-ui default
     else
-        systemctl enable x-ui
+        systemctl enable z-ui
     fi
     if [[ $? == 0 ]]; then
-        LOGI "x-ui Set to boot automatically on startup successfully"
+        LOGI "z-ui Set to boot automatically on startup successfully"
     else
-        LOGE "x-ui Failed to set Autostart"
+        LOGE "z-ui Failed to set Autostart"
     fi
 
     if [[ $# == 0 ]]; then
@@ -792,14 +762,14 @@ disable() {
         return 0
     fi
     if [[ $release == "alpine" ]]; then
-        rc-update del x-ui
+        rc-update del z-ui
     else
-        systemctl disable x-ui
+        systemctl disable z-ui
     fi
     if [[ $? == 0 ]]; then
-        LOGI "x-ui Autostart Cancelled successfully"
+        LOGI "z-ui Autostart Cancelled successfully"
     else
-        LOGE "x-ui Failed to cancel autostart"
+        LOGE "z-ui Failed to cancel autostart"
     fi
 
     if [[ $# == 0 ]]; then
@@ -818,7 +788,7 @@ show_log() {
                 show_menu
                 ;;
             1)
-                grep -F 'x-ui[' /var/log/messages
+                grep -F 'z-ui[' /var/log/messages
                 if [[ $# == 0 ]]; then
                     before_show_menu
                 fi
@@ -839,7 +809,7 @@ show_log() {
                 show_menu
                 ;;
             1)
-                journalctl -u x-ui -e --no-pager -f -p debug
+                journalctl -u z-ui -e --no-pager -f -p debug
                 if [[ $# == 0 ]]; then
                     before_show_menu
                 fi
@@ -889,14 +859,14 @@ disable_bbr() {
         before_show_menu
     fi
 
-    if [ -f "/etc/sysctl.d/99-bbr-x-ui.conf" ]; then
-        old_settings=$(head -1 /etc/sysctl.d/99-bbr-x-ui.conf | tr -d '#')
+    if [ -f "/etc/sysctl.d/99-bbr-z-ui.conf" ]; then
+        old_settings=$(head -1 /etc/sysctl.d/99-bbr-z-ui.conf | tr -d '#')
         # sysctl -w already restores the live values, so no `sysctl --system`
         # afterwards — it would re-apply every sysctl file on the host and
         # surface unrelated errors from the distro's own defaults (see issue #5160)
         sysctl -w net.core.default_qdisc="${old_settings%:*}"
         sysctl -w net.ipv4.tcp_congestion_control="${old_settings#*:}"
-        rm /etc/sysctl.d/99-bbr-x-ui.conf
+        rm /etc/sysctl.d/99-bbr-z-ui.conf
     else
         # Replace BBR with CUBIC configurations
         if [ -f "/etc/sysctl.conf" ]; then
@@ -925,7 +895,7 @@ enable_bbr() {
             echo "#$(sysctl -n net.core.default_qdisc):$(sysctl -n net.ipv4.tcp_congestion_control)"
             echo "net.core.default_qdisc = fq"
             echo "net.ipv4.tcp_congestion_control = bbr"
-        } > "/etc/sysctl.d/99-bbr-x-ui.conf"
+        } > "/etc/sysctl.d/99-bbr-z-ui.conf"
         if [ -f "/etc/sysctl.conf" ]; then
             # Backup old settings from sysctl.conf, if any
             sed -i 's/^net.core.default_qdisc/# &/' /etc/sysctl.conf
@@ -934,7 +904,7 @@ enable_bbr() {
         # Apply only our config file; `sysctl --system` would re-apply every
         # sysctl file on the host and surface unrelated errors from the distro's
         # own defaults (see issue #5160)
-        sysctl -p /etc/sysctl.d/99-bbr-x-ui.conf
+        sysctl -p /etc/sysctl.d/99-bbr-z-ui.conf
     else
         sed -i '/net.core.default_qdisc/d' /etc/sysctl.conf
         sed -i '/net.ipv4.tcp_congestion_control/d' /etc/sysctl.conf
@@ -952,7 +922,7 @@ enable_bbr() {
 }
 
 update_shell() {
-    if replace_xui_script "$(installed_script_url)" "true"; then
+    if replace_zui_script "$(installed_script_url)" "true"; then
         LOGI "Upgrade script succeeded, Please rerun the script"
         before_show_menu
     else
@@ -962,13 +932,13 @@ update_shell() {
     fi
 }
 
-xui_pid() {
-    ps -ef 2> /dev/null | grep -F "${xui_folder}/x-ui" | grep -v grep | awk 'NR==1 {print $1}'
+zui_pid() {
+    ps -ef 2> /dev/null | grep -F "${zui_folder}/z-ui" | grep -v grep | awk 'NR==1 {print $1}'
 }
 
-signal_xui() {
+signal_zui() {
     local sig="$1" pid
-    pid="$(xui_pid)"
+    pid="$(zui_pid)"
     if [[ -z "${pid}" ]]; then
         return 1
     fi
@@ -978,29 +948,29 @@ signal_xui() {
 # 0: running, 1: not running, 2: not installed
 check_status() {
     if [[ "${running_in_docker}" == "true" ]]; then
-        if [[ ! -x "${xui_folder}/x-ui" ]]; then
+        if [[ ! -x "${zui_folder}/z-ui" ]]; then
             return 2
         fi
-        if [[ -n "$(xui_pid)" ]]; then
+        if [[ -n "$(zui_pid)" ]]; then
             return 0
         else
             return 1
         fi
     fi
     if [[ $release == "alpine" ]]; then
-        if [[ ! -f /etc/init.d/x-ui ]]; then
+        if [[ ! -f /etc/init.d/z-ui ]]; then
             return 2
         fi
-        if [[ $(rc-service x-ui status | grep -F 'status: started' -c) == 1 ]]; then
+        if [[ $(rc-service z-ui status | grep -F 'status: started' -c) == 1 ]]; then
             return 0
         else
             return 1
         fi
     else
-        if [[ ! -f ${xui_service}/x-ui.service ]]; then
+        if [[ ! -f ${zui_service}/z-ui.service ]]; then
             return 2
         fi
-        temp=$(systemctl show --property=SubState x-ui)
+        temp=$(systemctl show --property=SubState z-ui)
         temp=${temp#SubState=}
         if [[ "${temp}" == "running" ]]; then
             return 0
@@ -1012,13 +982,13 @@ check_status() {
 
 check_enabled() {
     if [[ $release == "alpine" ]]; then
-        if [[ $(rc-update show | grep -F 'x-ui' | grep default -c) == 1 ]]; then
+        if [[ $(rc-update show | grep -F 'z-ui' | grep default -c) == 1 ]]; then
             return 0
         else
             return 1
         fi
     else
-        temp=$(systemctl is-enabled x-ui)
+        temp=$(systemctl is-enabled z-ui)
         if [[ "${temp}" == "enabled" ]]; then
             return 0
         else
@@ -1070,8 +1040,6 @@ show_status() {
             echo -e "Panel state: ${red}Not Installed${plain}"
             ;;
     esac
-    show_xray_status
-    show_mtproto_status
 }
 
 show_enable_status() {
@@ -1087,50 +1055,8 @@ show_enable_status() {
     fi
 }
 
-check_xray_status() {
-    count=$(ps -ef | grep "xray-linux" | grep -v "grep" | wc -l)
-    if [[ count -ne 0 ]]; then
-        return 0
-    else
-        return 1
-    fi
-}
 
-show_xray_status() {
-    check_xray_status
-    if [[ $? == 0 ]]; then
-        echo -e "xray state: ${green}Running${plain}"
-    else
-        echo -e "xray state: ${red}Not Running${plain}"
-    fi
-}
 
-# show_mtproto_status reports each mtproto inbound's mtg sidecar (one process per
-# inbound, run outside xray). Silent when no mtproto inbound is configured.
-show_mtproto_status() {
-    local cfg_dir="${xui_folder}/bin/mtproto"
-    local cfgs=()
-    if [[ -d "${cfg_dir}" ]]; then
-        for f in "${cfg_dir}"/mtg-*.toml; do
-            [[ -e "$f" ]] && cfgs+=("$f")
-        done
-    fi
-    [[ ${#cfgs[@]} -eq 0 ]] && return
-
-    local running
-    running=$(ps -ef | grep "mtg-linux" | grep -v "grep" | grep -oE 'mtg-[0-9]+\.toml')
-    for f in "${cfgs[@]}"; do
-        local name id bind
-        name=$(basename "$f")
-        id=$(echo "${name}" | sed -E 's/mtg-([0-9]+)\.toml/\1/')
-        bind=$(grep -E '^[[:space:]]*bind-to' "$f" | head -1 | cut -d'"' -f2)
-        if echo "${running}" | grep -qx "${name}"; then
-            echo -e "mtproto inbound ${id} (${bind}): ${green}Running${plain}"
-        else
-            echo -e "mtproto inbound ${id} (${bind}): ${red}Not Running${plain}"
-        fi
-    done
-}
 
 firewall_menu() {
     echo -e "${green}\t1.${plain} ${green}Install${plain} Firewall"
@@ -1323,117 +1249,9 @@ delete_ports() {
     fi
 }
 
-update_all_geofiles() {
-    local failed=0
-    update_geofiles "main" || failed=1
-    update_geofiles "IR" || failed=1
-    update_geofiles "RU" || failed=1
-    return $failed
-}
 
-update_geofiles() {
-    case "${1}" in
-        "main")
-            dat_files=(geoip geosite)
-            dat_source="Loyalsoldier/v2ray-rules-dat"
-            ;;
-        "IR")
-            dat_files=(geoip_IR geosite_IR)
-            dat_source="chocolate4u/Iran-v2ray-rules"
-            ;;
-        "RU")
-            dat_files=(geoip_RU geosite_RU)
-            dat_source="runetfreedom/russia-v2ray-rules-dat"
-            ;;
-        *)
-            echo -e "${red}update_geofiles: unknown dataset '${1}'${plain}"
-            return 1
-            ;;
-    esac
-    local failed=0 http_code
-    for dat in "${dat_files[@]}"; do
-        # Remove suffix for remote filename (e.g., geoip_IR -> geoip)
-        remote_file="${dat%%_*}"
-        local dest="${xui_folder}/bin/${dat}.dat"
-        local temp_file="${dest}.tmp.$$"
-        rm -f "$temp_file"
-        # -z (against the live file, not the temp file) skips the download
-        # (server answers 304) when the local copy is already current.
-        http_code=$(curl -sSfLRo "$temp_file" -z "$dest" -w '%{http_code}' \
-            https://github.com/${dat_source}/releases/latest/download/${remote_file}.dat)
-        if [[ $? -ne 0 ]]; then
-            echo -e "${red}${dat}.dat: download failed${plain}"
-            rm -f "$temp_file"
-            failed=1
-        elif [[ "$http_code" == "304" ]]; then
-            echo -e "${dat}.dat: already up to date"
-            rm -f "$temp_file"
-        elif [[ ! -s "$temp_file" ]]; then
-            echo -e "${red}${dat}.dat: downloaded file is empty${plain}"
-            rm -f "$temp_file"
-            failed=1
-        else
-            mv -f "$temp_file" "$dest"
-            if [[ $? -ne 0 ]]; then
-                echo -e "${red}${dat}.dat: failed to install${plain}"
-                rm -f "$temp_file"
-                failed=1
-            else
-                echo -e "${green}${dat}.dat: updated${plain}"
-                geo_updated=1
-            fi
-        fi
-    done
-    return $failed
-}
 
-run_geo_update() {
-    local name="$1"
-    shift
-    geo_updated=0
-    "$@"
-    if [[ $? -ne 0 ]]; then
-        echo -e "${red}Some ${name} could not be updated. Check the errors above.${plain}"
-    elif [[ $geo_updated -eq 1 ]]; then
-        echo -e "${green}${name} have been updated successfully!${plain}"
-        restart
-    else
-        echo -e "${green}${name} are already up to date, restart is not needed.${plain}"
-    fi
-}
 
-update_geo() {
-    echo -e "${green}\t1.${plain} Loyalsoldier (geoip.dat, geosite.dat)"
-    echo -e "${green}\t2.${plain} chocolate4u (geoip_IR.dat, geosite_IR.dat)"
-    echo -e "${green}\t3.${plain} runetfreedom (geoip_RU.dat, geosite_RU.dat)"
-    echo -e "${green}\t4.${plain} All"
-    echo -e "${green}\t0.${plain} Back to Main Menu"
-    read -rp "Choose an option: " choice
-
-    case "$choice" in
-        0)
-            show_menu
-            ;;
-        1)
-            run_geo_update "Loyalsoldier datasets" update_geofiles "main"
-            ;;
-        2)
-            run_geo_update "chocolate4u datasets" update_geofiles "IR"
-            ;;
-        3)
-            run_geo_update "runetfreedom datasets" update_geofiles "RU"
-            ;;
-        4)
-            run_geo_update "geo files" update_all_geofiles
-            ;;
-        *)
-            echo -e "${red}Invalid option. Please select a valid number.${plain}\n"
-            update_geo
-            ;;
-    esac
-
-    before_show_menu
-}
 
 install_acme() {
     # Check if acme.sh is already installed
@@ -1503,9 +1321,9 @@ ssl_cert_issue_main() {
 
                     # If the panel currently serves this domain's cert, clear the stored paths
                     # so it stops loading the now-deleted files, then restart.
-                    local existing_cert=$(${xui_folder}/x-ui setting -getCert true | grep 'cert:' | awk -F': ' '{print $2}' | tr -d '[:space:]')
+                    local existing_cert=$(${zui_folder}/z-ui setting -getCert true | grep 'cert:' | awk -F': ' '{print $2}' | tr -d '[:space:]')
                     if [[ "${existing_cert}" == "/root/cert/${domain}/"* ]]; then
-                        ${xui_folder}/x-ui cert -reset
+                        ${zui_folder}/z-ui cert -reset
                         LOGI "Cleared panel certificate paths referencing ${domain}; restarting panel."
                         restart
                     fi
@@ -1552,7 +1370,7 @@ ssl_cert_issue_main() {
             fi
             # The panel's configured certificate may live outside /root/cert
             # (e.g. certbot under /etc/letsencrypt) — show it too (#5070).
-            local panel_cert=$(${xui_folder}/x-ui setting -getCert true | grep 'cert:' | awk -F': ' '{print $2}' | tr -d '[:space:]')
+            local panel_cert=$(${zui_folder}/z-ui setting -getCert true | grep 'cert:' | awk -F': ' '{print $2}' | tr -d '[:space:]')
             if [[ -n "${panel_cert}" && "${panel_cert}" != /root/cert/* ]]; then
                 echo -e "Panel certificate (custom path): ${panel_cert}"
                 if [[ -f "${panel_cert}" ]] && command -v openssl > /dev/null 2>&1; then
@@ -1571,7 +1389,7 @@ ssl_cert_issue_main() {
                 read -rp "Certificate file path (fullchain): " webCertFile
                 read -rp "Private key file path: " webKeyFile
                 if [[ -f "${webCertFile}" && -f "${webKeyFile}" ]]; then
-                    ${xui_folder}/x-ui cert -webCert "$webCertFile" -webCertKey "$webKeyFile"
+                    ${zui_folder}/z-ui cert -webCert "$webCertFile" -webCertKey "$webKeyFile"
                     echo "Panel certificate paths set:"
                     echo "  - Certificate File: $webCertFile"
                     echo "  - Private Key File: $webKeyFile"
@@ -1595,7 +1413,7 @@ ssl_cert_issue_main() {
                     local webKeyFile="/root/cert/${domain}/privkey.pem"
 
                     if [[ -f "${webCertFile}" && -f "${webKeyFile}" ]]; then
-                        ${xui_folder}/x-ui cert -webCert "$webCertFile" -webCertKey "$webKeyFile"
+                        ${zui_folder}/z-ui cert -webCert "$webCertFile" -webCertKey "$webKeyFile"
                         echo "Panel paths set for domain: $domain"
                         echo "  - Certificate File: $webCertFile"
                         echo "  - Private Key File: $webKeyFile"
@@ -1606,7 +1424,7 @@ ssl_cert_issue_main() {
                             ~/.acme.sh/acme.sh --installcert --force -d "${domain}" \
                                 --key-file "${webKeyFile}" \
                                 --fullchain-file "${webCertFile}" \
-                                --reloadcmd "x-ui restart" 2>&1 || true
+                                --reloadcmd "z-ui restart" 2>&1 || true
                             echo "Registered acme.sh auto-renewal hook for ${domain}."
                         fi
                         restart
@@ -1642,8 +1460,8 @@ ssl_cert_issue_for_ip() {
     LOGI "Starting automatic SSL certificate generation for server IP..."
     LOGI "Using Let's Encrypt shortlived profile (~6 days validity, auto-renews)"
 
-    local existing_webBasePath=$(${xui_folder}/x-ui setting -show true | grep -Eo 'webBasePath: .+' | awk '{print $2}')
-    local existing_port=$(${xui_folder}/x-ui setting -show true | grep -Eo 'port: .+' | awk '{print $2}')
+    local existing_webBasePath=$(${zui_folder}/z-ui setting -show true | grep -Eo 'webBasePath: .+' | awk '{print $2}')
+    local existing_port=$(${zui_folder}/z-ui setting -show true | grep -Eo 'port: .+' | awk '{print $2}')
 
     # Get server IP
     local URL_lists=(
@@ -1777,7 +1595,7 @@ ssl_cert_issue_for_ip() {
     done
 
     # Reload command - restarts panel after renewal
-    local reloadCmd="systemctl restart x-ui 2>/dev/null || rc-service x-ui restart 2>/dev/null"
+    local reloadCmd="systemctl restart z-ui 2>/dev/null || rc-service z-ui restart 2>/dev/null"
 
     # issue the certificate for IP with shortlived profile
     ~/.acme.sh/acme.sh --set-default-ca --server letsencrypt --force
@@ -1834,7 +1652,7 @@ ssl_cert_issue_for_ip() {
     read -rp "Would you like to set this certificate for the panel? (y/n): " setPanel
     if [[ "$setPanel" == "y" || "$setPanel" == "Y" ]]; then
         if [[ -f "$webCertFile" && -f "$webKeyFile" ]]; then
-            ${xui_folder}/x-ui cert -webCert "$webCertFile" -webCertKey "$webKeyFile"
+            ${zui_folder}/z-ui cert -webCert "$webCertFile" -webCertKey "$webKeyFile"
             LOGI "Panel paths set for IP: $server_ip"
             LOGI "  - Certificate File: $webCertFile"
             LOGI "  - Private Key File: $webKeyFile"
@@ -1854,8 +1672,8 @@ ssl_cert_issue_for_ip() {
 }
 
 ssl_cert_issue() {
-    local existing_webBasePath=$(${xui_folder}/x-ui setting -show true | grep -Eo 'webBasePath: .+' | awk '{print $2}')
-    local existing_port=$(${xui_folder}/x-ui setting -show true | grep -Eo 'port: .+' | awk '{print $2}')
+    local existing_webBasePath=$(${zui_folder}/z-ui setting -show true | grep -Eo 'webBasePath: .+' | awk '{print $2}')
+    local existing_port=$(${zui_folder}/z-ui setting -show true | grep -Eo 'port: .+' | awk '{print $2}')
     # check for acme.sh first
     if ! command -v ~/.acme.sh/acme.sh &> /dev/null; then
         echo "acme.sh could not be found. we will install it"
@@ -1984,24 +1802,24 @@ ssl_cert_issue() {
         LOGI "Using existing certificate, installing certificates..."
     fi
 
-    reloadCmd="x-ui restart"
+    reloadCmd="z-ui restart"
 
-    LOGI "Default --reloadcmd for ACME is: ${yellow}x-ui restart"
+    LOGI "Default --reloadcmd for ACME is: ${yellow}z-ui restart"
     LOGI "This command will run on every certificate issue and renew."
     read -rp "Would you like to modify --reloadcmd for ACME? (y/n): " setReloadcmd
     if [[ "$setReloadcmd" == "y" || "$setReloadcmd" == "Y" ]]; then
-        echo -e "\n${green}\t1.${plain} Preset: systemctl reload nginx ; x-ui restart"
+        echo -e "\n${green}\t1.${plain} Preset: systemctl reload nginx ; z-ui restart"
         echo -e "${green}\t2.${plain} Input your own command"
         echo -e "${green}\t0.${plain} Keep default reloadcmd"
         read -rp "Choose an option: " choice
         case "$choice" in
             1)
-                LOGI "Reloadcmd is: systemctl reload nginx ; x-ui restart"
-                reloadCmd="systemctl reload nginx ; x-ui restart"
+                LOGI "Reloadcmd is: systemctl reload nginx ; z-ui restart"
+                reloadCmd="systemctl reload nginx ; z-ui restart"
                 ;;
             2)
-                LOGD "It's recommended to put x-ui restart at the end, so it won't raise an error if other services fails"
-                read -rp "Please enter your reloadcmd (example: systemctl reload nginx ; x-ui restart): " reloadCmd
+                LOGD "It's recommended to put z-ui restart at the end, so it won't raise an error if other services fails"
+                read -rp "Please enter your reloadcmd (example: systemctl reload nginx ; z-ui restart): " reloadCmd
                 LOGI "Your reloadcmd is: ${reloadCmd}"
                 ;;
             *)
@@ -2055,7 +1873,7 @@ ssl_cert_issue() {
         local webKeyFile="/root/cert/${domain}/privkey.pem"
 
         if [[ -f "$webCertFile" && -f "$webKeyFile" ]]; then
-            ${xui_folder}/x-ui cert -webCert "$webCertFile" -webCertKey "$webKeyFile"
+            ${zui_folder}/z-ui cert -webCert "$webCertFile" -webCertKey "$webKeyFile"
             LOGI "Panel paths set for domain: $domain"
             LOGI "  - Certificate File: $webCertFile"
             LOGI "  - Private Key File: $webKeyFile"
@@ -2070,8 +1888,8 @@ ssl_cert_issue() {
 }
 
 ssl_cert_issue_CF() {
-    local existing_webBasePath=$(${xui_folder}/x-ui setting -show true | grep -Eo 'webBasePath: .+' | awk '{print $2}')
-    local existing_port=$(${xui_folder}/x-ui setting -show true | grep -Eo 'port: .+' | awk '{print $2}')
+    local existing_webBasePath=$(${zui_folder}/z-ui setting -show true | grep -Eo 'webBasePath: .+' | awk '{print $2}')
+    local existing_port=$(${zui_folder}/z-ui setting -show true | grep -Eo 'port: .+' | awk '{print $2}')
     LOGI "****** Instructions for Use ******"
     LOGI "Follow the steps below to complete the process:"
     LOGI "1. A Cloudflare API Token (recommended, scoped to Zone:DNS:Edit) or the Global API Key + registered email."
@@ -2149,24 +1967,24 @@ ssl_cert_issue_CF() {
             exit 1
         fi
 
-        reloadCmd="x-ui restart"
+        reloadCmd="z-ui restart"
 
-        LOGI "Default --reloadcmd for ACME is: ${yellow}x-ui restart"
+        LOGI "Default --reloadcmd for ACME is: ${yellow}z-ui restart"
         LOGI "This command will run on every certificate issue and renew."
         read -rp "Would you like to modify --reloadcmd for ACME? (y/n): " setReloadcmd
         if [[ "$setReloadcmd" == "y" || "$setReloadcmd" == "Y" ]]; then
-            echo -e "\n${green}\t1.${plain} Preset: systemctl reload nginx ; x-ui restart"
+            echo -e "\n${green}\t1.${plain} Preset: systemctl reload nginx ; z-ui restart"
             echo -e "${green}\t2.${plain} Input your own command"
             echo -e "${green}\t0.${plain} Keep default reloadcmd"
             read -rp "Choose an option: " choice
             case "$choice" in
                 1)
-                    LOGI "Reloadcmd is: systemctl reload nginx ; x-ui restart"
-                    reloadCmd="systemctl reload nginx ; x-ui restart"
+                    LOGI "Reloadcmd is: systemctl reload nginx ; z-ui restart"
+                    reloadCmd="systemctl reload nginx ; z-ui restart"
                     ;;
                 2)
-                    LOGD "It's recommended to put x-ui restart at the end, so it won't raise an error if other services fails"
-                    read -rp "Please enter your reloadcmd (example: systemctl reload nginx ; x-ui restart): " reloadCmd
+                    LOGD "It's recommended to put z-ui restart at the end, so it won't raise an error if other services fails"
+                    read -rp "Please enter your reloadcmd (example: systemctl reload nginx ; z-ui restart): " reloadCmd
                     LOGI "Your reloadcmd is: ${reloadCmd}"
                     ;;
                 *)
@@ -2204,7 +2022,7 @@ ssl_cert_issue_CF() {
             local webKeyFile="${certPath}/privkey.pem"
 
             if [[ -f "$webCertFile" && -f "$webKeyFile" ]]; then
-                ${xui_folder}/x-ui cert -webCert "$webCertFile" -webCertKey "$webKeyFile"
+                ${zui_folder}/z-ui cert -webCert "$webCertFile" -webCertKey "$webKeyFile"
                 LOGI "Panel paths set for domain: $CF_Domain"
                 LOGI "  - Certificate File: $webCertFile"
                 LOGI "  - Private Key File: $webKeyFile"
@@ -2371,582 +2189,24 @@ run_librespeed() {
     fi
 }
 
-ip_validation() {
-    ipv6_regex="^(([0-9a-fA-F]{1,4}:){7,7}[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,7}:|([0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}|([0-9a-fA-F]{1,4}:){1,5}(:[0-9a-fA-F]{1,4}){1,2}|([0-9a-fA-F]{1,4}:){1,4}(:[0-9a-fA-F]{1,4}){1,3}|([0-9a-fA-F]{1,4}:){1,3}(:[0-9a-fA-F]{1,4}){1,4}|([0-9a-fA-F]{1,4}:){1,2}(:[0-9a-fA-F]{1,4}){1,5}|[0-9a-fA-F]{1,4}:((:[0-9a-fA-F]{1,4}){1,6})|:((:[0-9a-fA-F]{1,4}){1,7}|:)|fe80:(:[0-9a-fA-F]{0,4}){0,4}%[0-9a-zA-Z]{1,}|::(ffff(:0{1,4}){0,1}:){0,1}((25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])\.){3,3}(25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])|([0-9a-fA-F]{1,4}:){1,4}:((25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])\.){3,3}(25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9]))$"
-    ipv4_regex="^((25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]?|0)\.){3}(25[0-5]|2[0-4][0-9]|1[0-9][0-9]|[1-9][0-9]?|0)$"
-}
 
-iplimit_main() {
-    echo -e "\n${green}\t1.${plain} Install Fail2ban and configure IP Limit"
-    echo -e "${green}\t2.${plain} Change Ban Duration"
-    echo -e "${green}\t3.${plain} Unban Everyone"
-    echo -e "${green}\t4.${plain} Ban Logs"
-    echo -e "${green}\t5.${plain} Ban an IP Address"
-    echo -e "${green}\t6.${plain} Unban an IP Address"
-    echo -e "${green}\t7.${plain} Real-Time Logs"
-    echo -e "${green}\t8.${plain} Service Status"
-    echo -e "${green}\t9.${plain} Service Restart"
-    echo -e "${green}\t10.${plain} Uninstall Fail2ban and IP Limit"
-    echo -e "${green}\t0.${plain} Back to Main Menu"
-    read -rp "Choose an option: " choice
-    case "$choice" in
-        0)
-            show_menu
-            ;;
-        1)
-            echo "IP Limit bans apply host-wide and can interrupt other clients behind a shared relay."
-            confirm "Enable IP Limit and restart the running panel to apply the choice?" "n"
-            if [[ $? == 0 ]]; then
-                install_iplimit
-            else
-                iplimit_main
-            fi
-            ;;
-        2)
-            local preference
-            if ! preference=$(read_fail2ban_preference) || [[ "$preference" == "false" ]] || ! iplimit_jail_configured; then
-                LOGE "Enable IP Limit before changing its ban duration."
-                iplimit_main
-                return
-            fi
-            read -rp "Please enter new Ban Duration in Minutes [default 30]: " NUM
-            if [[ $NUM =~ ^[0-9]+$ ]]; then
-                create_iplimit_jails "$NUM" && fail2ban-client reload 3x-ipl
-            else
-                echo -e "${red}${NUM} is not a number! Please, try again.${plain}"
-            fi
-            iplimit_main
-            ;;
-        3)
-            confirm "Proceed with Unbanning everyone from IP Limit jail?" "y"
-            if [[ $? == 0 ]]; then
-                fail2ban-client reload --restart --unban 3x-ipl
-                truncate -s 0 "${iplimit_banned_log_path}"
-                echo -e "${green}All users Unbanned successfully.${plain}"
-                iplimit_main
-            else
-                echo -e "${yellow}Cancelled.${plain}"
-            fi
-            iplimit_main
-            ;;
-        4)
-            show_banlog
-            iplimit_main
-            ;;
-        5)
-            read -rp "Enter the IP address you want to ban: " ban_ip
-            ip_validation
-            if [[ $ban_ip =~ $ipv4_regex || $ban_ip =~ $ipv6_regex ]]; then
-                fail2ban-client set 3x-ipl banip "$ban_ip"
-                echo -e "${green}IP Address ${ban_ip} has been banned successfully.${plain}"
-            else
-                echo -e "${red}Invalid IP address format! Please try again.${plain}"
-            fi
-            iplimit_main
-            ;;
-        6)
-            read -rp "Enter the IP address you want to unban: " unban_ip
-            ip_validation
-            if [[ $unban_ip =~ $ipv4_regex || $unban_ip =~ $ipv6_regex ]]; then
-                fail2ban-client set 3x-ipl unbanip "$unban_ip"
-                echo -e "${green}IP Address ${unban_ip} has been unbanned successfully.${plain}"
-            else
-                echo -e "${red}Invalid IP address format! Please try again.${plain}"
-            fi
-            iplimit_main
-            ;;
-        7)
-            tail -f /var/log/fail2ban.log
-            iplimit_main
-            ;;
-        8)
-            service fail2ban status
-            iplimit_main
-            ;;
-        9)
-            if [[ $release == "alpine" ]]; then
-                rc-service fail2ban restart
-            else
-                systemctl restart fail2ban
-            fi
-            iplimit_main
-            ;;
-        10)
-            remove_iplimit
-            iplimit_main
-            ;;
-        *)
-            echo -e "${red}Invalid option. Please select a valid number.${plain}\n"
-            iplimit_main
-            ;;
-    esac
-}
 
-read_fail2ban_preference() {
-    (
-        local envfile
-        envfile=$(xui_env_file_path)
-        if [[ -e "$envfile" ]]; then
-            # shellcheck disable=SC1090
-            source "$envfile" || return 1
-        fi
-        if [[ ${XUI_ENABLE_FAIL2BAN+x} ]]; then
-            if [[ "$XUI_ENABLE_FAIL2BAN" == "true" ]]; then
-                printf 'true\n'
-            else
-                printf 'false\n'
-            fi
-        fi
-    )
-}
 
-persist_fail2ban_preference() {
-    local choice="$1" envfile temp
-    envfile=$(xui_env_file_path)
-    if [[ -L "$envfile" ]]; then
-        envfile=$(readlink -f -- "$envfile") || return 1
-    fi
-    mkdir -p -- "${envfile%/*}" || return 1
-    temp=$(mktemp "${envfile}.XXXXXX") || return 1
-    if [[ -e "$envfile" ]] && ! {
-        cp -p -- "$envfile" "$temp" &&
-            awk '!/^[[:space:]]*(export[[:space:]]+)?XUI_ENABLE_FAIL2BAN=/' "$envfile" > "$temp"
-    }; then
-        rm -f -- "$temp"
-        return 1
-    fi
-    if ! printf 'XUI_ENABLE_FAIL2BAN=%s\n' "$choice" >> "$temp" || ! mv -f -- "$temp" "$envfile"; then
-        rm -f -- "$temp"
-        return 1
-    fi
-}
 
-iplimit_jail_configured() {
-    [[ -f /etc/fail2ban/jail.d/3x-ipl.conf ]] ||
-        grep -Eq '^[[:space:]]*\[3x-ipl\]' /etc/fail2ban/jail.conf /etc/fail2ban/jail.local 2>/dev/null ||
-        fail2ban-client status 3x-ipl > /dev/null 2>&1
-}
 
-setup_fail2ban_for_lifecycle() {
-    local mode="$1" choice
-    choice=$(read_fail2ban_preference) || return 1
-    if [[ -z "$choice" ]] && iplimit_jail_configured; then
-        # Preserve legacy jails, including later overrides to their enabled state.
-        ensure_iplimit_ban_tools
-        return
-    fi
-    if [[ -z "$choice" ]]; then
-        choice=false
-        if [[ "$mode" == "install" && "${NONINTERACTIVE:-1}" == "0" ]]; then
-            echo "IP Limit bans apply host-wide and can interrupt other clients behind a shared relay."
-            if confirm "Install Fail2ban and enable IP Limit?" "n"; then
-                choice=true
-            fi
-        fi
-    fi
-    persist_fail2ban_preference "$choice" || return 1
-    if [[ "$choice" == "false" ]]; then
-        echo "IP Limit enforcement is opted out."
-        return 0
-    fi
-    if command -v fail2ban-client > /dev/null 2>&1 && iplimit_jail_configured; then
-        ensure_iplimit_ban_tools || return 1
-        fail2ban-client status 3x-ipl > /dev/null 2>&1 || start_iplimit_jail
-        return
-    fi
-    XUI_ENABLE_FAIL2BAN=true setup_fail2ban_iplimit
-}
 
-setup_fail2ban_iplimit() {
-    if ! command -v fail2ban-client &> /dev/null; then
-        echo -e "${green}Fail2ban is not installed. Installing now...!${plain}\n"
 
-        # Install fail2ban together with nftables. Recent fail2ban packages
-        # default to `banaction = nftables-multiport` in /etc/fail2ban/jail.conf,
-        # but the `nftables` package isn't pulled in as a dependency on most
-        # minimal server images (Debian 12+, Ubuntu 24+, fresh RHEL-family).
-        # Without `nft` in PATH the default sshd jail fails to ban with
-        #   stderr: '/bin/sh: 1: nft: not found'
-        # even though our own 3x-ipl jail uses iptables. Bundling the binary
-        # at install time prevents that confusing log spam for new installs.
-        case "${release}" in
-            ubuntu)
-                apt-get update
-                if [[ "${os_version}" -ge 2400 ]]; then
-                    apt-get install python3-pip -y
-                    python3 -m pip install pyasynchat --break-system-packages
-                fi
-                if [[ "$os_version" -ge 2200 ]]; then
-                    apt-get install -y python3-systemd
-                fi
-                apt-get install fail2ban nftables -y
-                ;;
-            debian)
-                apt-get update
-                if [ "$os_version" -ge 12 ]; then
-                    apt-get install -y python3-systemd
-                fi
-                apt-get install -y fail2ban nftables
-                ;;
-            armbian)
-                apt-get update && apt-get install fail2ban nftables -y
-                ;;
-            fedora | amzn | virtuozzo | rhel | almalinux | rocky | ol)
-                if [[ "${release}" != "fedora" ]] && ! dnf repolist enabled 2> /dev/null | grep -qiw epel; then
-                    dnf install -y epel-release \
-                        || dnf install -y "https://dl.fedoraproject.org/pub/epel/epel-release-latest-$(rpm -E %rhel).noarch.rpm" \
-                        || echo -e "${yellow}Could not enable the EPEL repository; fail2ban is only available from EPEL on this distro.${plain}"
-                fi
-                dnf makecache -y && dnf -y install fail2ban nftables
-                ;;
-            centos)
-                if [[ "${VERSION_ID}" =~ ^7 ]]; then
-                    yum makecache -y && yum install epel-release -y
-                    # On EL7 fail2ban pulls in firewalld, which is enabled on the
-                    # next boot and blocks every panel/inbound port. The IP Limit
-                    # jail uses raw iptables, so a firewalld that was not there
-                    # before is not needed: keep it from starting on reboot.
-                    rpm -q firewalld &> /dev/null && had_firewalld=1 || had_firewalld=0
-                    yum -y install fail2ban nftables
-                    if [[ "${had_firewalld}" == "0" ]] && rpm -q firewalld &> /dev/null; then
-                        systemctl disable firewalld 2> /dev/null
-                        echo -e "${yellow}firewalld was pulled in by fail2ban and has been disabled so it does not block your ports after a reboot.${plain}
-"
-                    fi
-                else
-                    dnf makecache -y && dnf -y install fail2ban nftables
-                fi
-                ;;
-            arch | manjaro | parch)
-                pacman -Sy --noconfirm fail2ban nftables
-                ;;
-            alpine)
-                apk add fail2ban nftables
-                ;;
-            *)
-                echo -e "${red}Unsupported operating system. Please check the script and install the necessary packages manually.${plain}\n"
-                return 1
-                ;;
-        esac
 
-        if ! command -v fail2ban-client &> /dev/null; then
-            echo -e "${red}Fail2ban installation failed.${plain}\n"
-            return 1
-        fi
 
-        echo -e "${green}Fail2ban installed successfully!${plain}\n"
-    else
-        echo -e "${yellow}Fail2ban is already installed.${plain}\n"
-    fi
 
-    echo -e "${green}Configuring IP Limit...${plain}\n"
 
-    # make sure there's no conflict for jail files
-    iplimit_remove_conflicts || return 1
 
-    # Check if log file exists
-    if ! test -f "${iplimit_banned_log_path}"; then
-        touch "$iplimit_banned_log_path" || return 1
-    fi
 
-    # Check if service log file exists so fail2ban won't return error
-    if ! test -f "${iplimit_log_path}"; then
-        touch "$iplimit_log_path" || return 1
-    fi
 
-    # Create the iplimit jail files
-    # we didn't pass the bantime here to use the default value
-    create_iplimit_jails || return 1
 
-    start_iplimit_jail || return 1
 
-    echo -e "${green}IP Limit installed and configured successfully!${plain}\n"
-    return 0
-}
 
-configure_default_sshd_backend() {
-    local config_dir="$1" auth_log="$2" jail_file
-    local override="$config_dir/jail.d/3x-ipl-backend.conf"
-    [[ ( "$release" == "debian" && ${os_version:-0} -ge 12 ) || ( "$release" == "ubuntu" && ${os_version:-0} -ge 2200 ) ]] || return 0
-    [[ ! -e "$auth_log" && ! -e "$override" && ! -L "$override" && ! -e "$config_dir/paths-overrides.local" ]] || return 0
 
-    # Repair the distro's stock SSH jail for journal-only hosts.
-    awk '
-        /^[[:space:]]*\[/ { section = $0 }
-        section ~ /\[DEFAULT\]/ && /^[[:space:]]*backend[[:space:]]*=[[:space:]]*auto[[:space:]]*$/ { stock_backend = 1 }
-        section ~ /\[sshd\]/ && /^[[:space:]]*backend[[:space:]]*=[[:space:]]*%[(]sshd_backend[)]s[[:space:]]*$/ { stock_ssh = 1 }
-        section ~ /\[sshd\]/ && /^[[:space:]]*logpath[[:space:]]*=[[:space:]]*%[(]sshd_log[)]s[[:space:]]*$/ { stock_log = 1 }
-        END { exit !(stock_backend && stock_ssh && stock_log) }
-    ' "$config_dir/jail.conf" 2>/dev/null || return 0
-
-    for jail_file in "$config_dir/jail.local" "$config_dir/jail.d/"*.conf "$config_dir/jail.d/"*.local; do
-        [[ -f "$jail_file" ]] || continue
-        if awk '
-            /^[[:space:]]*\[/ { section = $0 }
-            section ~ /\[(DEFAULT|sshd)\]/ && /^[[:space:]]*(backend|logpath)[[:space:]]*=/ { custom = 1 }
-            END { exit !custom }
-        ' "$jail_file"; then
-            return 0
-        fi
-    done
-
-    if ! /usr/bin/python3 -c 'from systemd import journal' > /dev/null 2>&1; then
-        apt-get install -y python3-systemd || return 1
-    fi
-    printf '[sshd]\nbackend = systemd\n' > "$override"
-}
-
-start_iplimit_jail() {
-    if fail2ban-client ping > /dev/null 2>&1; then
-        fail2ban-client reload --if-exists 3x-ipl || return 1
-    else
-        configure_default_sshd_backend /etc/fail2ban /var/log/auth.log || return 1
-        if [[ $release == "alpine" ]]; then
-            rc-service fail2ban start && rc-update add fail2ban || return 1
-        else
-            systemctl start fail2ban && systemctl enable fail2ban || return 1
-        fi
-    fi
-    fail2ban-client status 3x-ipl > /dev/null 2>&1
-}
-
-apply_iplimit_preference() {
-    local choice="$1"
-    persist_fail2ban_preference "$choice" || {
-        LOGE "Could not save the IP Limit preference."
-        return 1
-    }
-    export XUI_ENABLE_FAIL2BAN="$choice"
-}
-
-install_iplimit() {
-    if apply_iplimit_preference true && setup_fail2ban_iplimit; then
-        if check_status; then restart 0; fi
-    else
-        LOGE "IP Limit setup did not finish."
-    fi
-    before_show_menu
-}
-
-iplimit_can_uninstall() {
-    local status dump jails
-    status=$(LC_ALL=C fail2ban-client status 2>/dev/null) || return 1
-    jails=$(sed -nE 's/^.*Jail list:[[:space:]]*//p' <<< "$status")
-    [[ "$jails" == "3x-ipl" ]] || return 1
-    dump=$(LC_ALL=C fail2ban-client -d 2>/dev/null) || return 1
-    jails=$(grep -E "^\[['\"]add['\"]," <<< "$dump")
-    # Require a known dump containing only the managed jail before removing the package.
-    [[ "$jails" == "['add', '3x-ipl', "* && "$jails" != *$'\n'* ]]
-}
-
-remove_iplimit_jail() {
-    if fail2ban-client status 3x-ipl > /dev/null 2>&1; then
-        fail2ban-client stop 3x-ipl || return 1
-    fi
-    iplimit_remove_conflicts || return 1
-    rm -f -- /etc/fail2ban/filter.d/3x-ipl.conf /etc/fail2ban/action.d/3x-ipl.conf /etc/fail2ban/jail.d/3x-ipl.conf
-}
-
-remove_iplimit() {
-    echo -e "${green}\t1.${plain} Only remove IP Limit configurations"
-    echo -e "${green}\t2.${plain} Uninstall Fail2ban and IP Limit"
-    echo -e "${green}\t0.${plain} Back to Main Menu"
-    local num uninstall_package=false
-    read -rp "Choose an option (a running panel will restart to apply the change): " num
-    case "$num" in
-        1 | 2)
-            if [[ "$num" == "2" ]] && iplimit_can_uninstall; then
-                uninstall_package=true
-            fi
-            if ! apply_iplimit_preference false || ! remove_iplimit_jail; then
-                LOGE "IP Limit removal did not finish."
-                return 1
-            fi
-            if [[ "$uninstall_package" == "true" ]]; then
-                case "${release}" in
-                    ubuntu | debian | armbian) apt-get remove -y fail2ban ;;
-                    fedora | amzn | virtuozzo | rhel | almalinux | rocky | ol) dnf remove -y fail2ban ;;
-                    centos)
-                        if [[ "${VERSION_ID}" =~ ^7 ]]; then yum remove -y fail2ban; else dnf remove -y fail2ban; fi
-                        ;;
-                    arch | manjaro | parch) pacman -R --noconfirm fail2ban ;;
-                    alpine) apk del fail2ban ;;
-                    *) false ;;
-                esac || LOGE "Could not uninstall Fail2ban."
-            elif [[ "$num" == "2" ]]; then
-                echo "Keeping Fail2ban because other jails are present or its configuration could not be verified."
-            fi
-            if check_status; then restart 0; fi
-            echo -e "${green}IP Limit removed. Future updates will respect this choice.${plain}\n"
-            before_show_menu
-            ;;
-        0)
-            show_menu
-            ;;
-        *)
-            echo -e "${red}Invalid option. Please select a valid number.${plain}\n"
-            remove_iplimit
-            ;;
-    esac
-}
-
-show_banlog() {
-    local system_log="/var/log/fail2ban.log"
-
-    echo -e "${green}Checking ban logs...${plain}\n"
-
-    if [[ $release == "alpine" ]]; then
-        if [[ $(rc-service fail2ban status | grep -F 'status: started' -c) == 0 ]]; then
-            echo -e "${red}Fail2ban service is not running!${plain}\n"
-            return 1
-        fi
-    else
-        if ! systemctl is-active --quiet fail2ban; then
-            echo -e "${red}Fail2ban service is not running!${plain}\n"
-            return 1
-        fi
-    fi
-
-    if [[ -f "$system_log" ]]; then
-        echo -e "${green}Recent system ban activities from fail2ban.log:${plain}"
-        grep "3x-ipl" "$system_log" | grep -E "Ban|Unban" | tail -n 10 || echo -e "${yellow}No recent system ban activities found${plain}"
-        echo ""
-    fi
-
-    if [[ -f "${iplimit_banned_log_path}" ]]; then
-        echo -e "${green}3X-IPL ban log entries:${plain}"
-        if [[ -s "${iplimit_banned_log_path}" ]]; then
-            grep -v "INIT" "${iplimit_banned_log_path}" | tail -n 10 || echo -e "${yellow}No ban entries found${plain}"
-        else
-            echo -e "${yellow}Ban log file is empty${plain}"
-        fi
-    else
-        echo -e "${red}Ban log file not found at: ${iplimit_banned_log_path}${plain}"
-    fi
-
-    echo -e "\n${green}Current jail status:${plain}"
-    fail2ban-client status 3x-ipl || echo -e "${yellow}Unable to get jail status${plain}"
-}
-
-iplimit_ban_tools_present() {
-    command -v iptables > /dev/null 2>&1 && command -v ip6tables > /dev/null 2>&1
-}
-
-# The 3x-ipl action bans with iptables and ip6tables, which Debian and Ubuntu do not
-# install with fail2ban; without them a ban is listed by fail2ban and never applied.
-ensure_iplimit_ban_tools() {
-    iplimit_ban_tools_present && return 0
-    case "${release}" in
-        ubuntu | debian | armbian) apt-get update && apt-get install -y iptables ;;
-        fedora | amzn | virtuozzo | rhel | almalinux | rocky | ol) dnf -y install iptables ;;
-        centos)
-            if [[ "${VERSION_ID}" =~ ^7 ]]; then yum -y install iptables; else dnf -y install iptables; fi
-            ;;
-        arch | manjaro | parch) pacman -Sy --noconfirm iptables ;;
-        alpine) apk add iptables ;;
-    esac
-    if ! iplimit_ban_tools_present; then
-        LOGE "IP Limit bans need iptables and ip6tables, which could not be installed."
-        return 1
-    fi
-    # Bans recorded while the tools were missing get their rules when the jail restarts.
-    if fail2ban-client status 3x-ipl > /dev/null 2>&1; then
-        fail2ban-client restart 3x-ipl > /dev/null || return 1
-    fi
-}
-
-create_iplimit_jails() {
-    # Use default bantime if not passed => 30 minutes
-    local bantime="${1:-30}"
-
-    ensure_iplimit_ban_tools || return 1
-
-    cat << EOF > /etc/fail2ban/jail.d/3x-ipl.conf || return 1
-[3x-ipl]
-enabled=true
-backend=auto
-filter=3x-ipl
-action=3x-ipl
-logpath=${iplimit_log_path}
-maxretry=1
-findtime=32
-bantime=${bantime}m
-EOF
-
-    cat << EOF > /etc/fail2ban/filter.d/3x-ipl.conf || return 1
-[Definition]
-datepattern = ^%%Y/%%m/%%d %%H:%%M:%%S
-failregex   = \[LIMIT_IP\]\s*Email\s*=\s*<F-USER>.+</F-USER>\s*\|\|\s*Disconnecting OLD IP\s*=\s*<ADDR>\s*\|\|\s*Timestamp\s*=\s*\d+
-ignoreregex =
-EOF
-
-    # Ports to exempt from the ban so an over-limit proxy client can never lock
-    # the administrator out of SSH or the panel. The ban still covers every other
-    # TCP and UDP port (including all Xray inbounds, e.g. UDP-based Hysteria2), so
-    # IP-limit keeps working for inbounds added later without regenerating these files.
-    local ssh_ports
-    ssh_ports=$(grep -oP '^[[:space:]]*Port[[:space:]]+\K[0-9]+' /etc/ssh/sshd_config 2>/dev/null | paste -sd, -)
-    [[ -z "${ssh_ports}" ]] && ssh_ports="22"
-    local panel_port
-    panel_port=$(${xui_folder}/x-ui setting -show true 2>/dev/null | grep -Eo 'port: .+' | awk '{print $2}')
-    local exempt_ports="${ssh_ports}"
-    [[ -n "${panel_port}" ]] && exempt_ports="${exempt_ports},${panel_port}"
-
-    cat << EOF > /etc/fail2ban/action.d/3x-ipl.conf || return 1
-[INCLUDES]
-before = iptables-allports.conf
-
-[Definition]
-actionstart = <iptables> -N f2b-<name>
-              <iptables> -A f2b-<name> -j <returntype>
-              <iptables> -I <chain> -j f2b-<name>
-
-actionstop = <iptables> -D <chain> -j f2b-<name>
-             <actionflush>
-             <iptables> -X f2b-<name>
-
-actioncheck = <iptables> -n -L <chain> | grep -q 'f2b-<name>[ \t]'
-
-actionban = <iptables> -I f2b-<name> 1 -s <ip> -p tcp -m multiport ! --dports <exemptports> -j <blocktype>
-            <iptables> -I f2b-<name> 1 -s <ip> -p udp -m multiport ! --dports <exemptports> -j <blocktype>
-            echo "\$(date +"%%Y/%%m/%%d %%H:%%M:%%S")   BAN   [Email] = <F-USER> [IP] = <ip> banned for <bantime> seconds." >> ${iplimit_banned_log_path}
-
-actionunban = <iptables> -D f2b-<name> -s <ip> -p tcp -m multiport ! --dports <exemptports> -j <blocktype>
-              <iptables> -D f2b-<name> -s <ip> -p udp -m multiport ! --dports <exemptports> -j <blocktype>
-              echo "\$(date +"%%Y/%%m/%%d %%H:%%M:%%S")   UNBAN   [Email] = <F-USER> [IP] = <ip> unbanned." >> ${iplimit_banned_log_path}
-
-[Init]
-name = default
-chain = INPUT
-exemptports = ${exempt_ports}
-EOF
-
-    echo -e "${green}Ip Limit jail files created with a bantime of ${bantime} minutes.${plain}"
-}
-
-iplimit_remove_conflicts() {
-    local jail_files=(
-        /etc/fail2ban/jail.conf
-        /etc/fail2ban/jail.local
-    )
-
-    local file temp
-    for file in "${jail_files[@]}"; do
-        [[ -f "$file" ]] && grep -Eq '^[[:space:]]*\[3x-ipl\]' "$file" || continue
-        if [[ -L "$file" ]]; then
-            file=$(readlink -f -- "$file") || return 1
-        fi
-        temp=$(mktemp "${file}.XXXXXX") || return 1
-        if ! {
-            cp -p -- "$file" "$temp" &&
-                awk '/^[[:space:]]*\[/ { managed = ($0 ~ /^[[:space:]]*\[3x-ipl\]/) } !managed' "$file" > "$temp" &&
-                mv -f -- "$temp" "$file"
-        }; then
-            rm -f -- "$temp"
-            return 1
-        fi
-    done
-}
 
 SSH_port_forwarding() {
     local URL_lists=(
@@ -2980,11 +2240,11 @@ SSH_port_forwarding() {
         done
     fi
 
-    local existing_webBasePath=$(${xui_folder}/x-ui setting -show true | grep -Eo 'webBasePath: .+' | awk '{print $2}')
-    local existing_port=$(${xui_folder}/x-ui setting -show true | grep -Eo 'port: .+' | awk '{print $2}')
-    local existing_listenIP=$(${xui_folder}/x-ui setting -getListen true | grep -Eo 'listenIP: .+' | awk '{print $2}')
-    local existing_cert=$(${xui_folder}/x-ui setting -getCert true | grep -Eo 'cert: .+' | awk '{print $2}')
-    local existing_key=$(${xui_folder}/x-ui setting -getCert true | grep -Eo 'key: .+' | awk '{print $2}')
+    local existing_webBasePath=$(${zui_folder}/z-ui setting -show true | grep -Eo 'webBasePath: .+' | awk '{print $2}')
+    local existing_port=$(${zui_folder}/z-ui setting -show true | grep -Eo 'port: .+' | awk '{print $2}')
+    local existing_listenIP=$(${zui_folder}/z-ui setting -getListen true | grep -Eo 'listenIP: .+' | awk '{print $2}')
+    local existing_cert=$(${zui_folder}/z-ui setting -getCert true | grep -Eo 'cert: .+' | awk '{print $2}')
+    local existing_key=$(${zui_folder}/z-ui setting -getCert true | grep -Eo 'key: .+' | awk '{print $2}')
 
     local config_listenIP=""
     local listen_choice=""
@@ -3025,7 +2285,7 @@ SSH_port_forwarding() {
                 config_listenIP="127.0.0.1"
                 [[ "$listen_choice" == "2" ]] && read -rp "Enter custom IP to listen on: " config_listenIP
 
-                ${xui_folder}/x-ui setting -listenIP "${config_listenIP}" > /dev/null 2>&1
+                ${zui_folder}/z-ui setting -listenIP "${config_listenIP}" > /dev/null 2>&1
                 echo -e "${green}listen IP has been set to ${config_listenIP}.${plain}"
                 echo -e "\n${green}SSH Port Forwarding Configuration:${plain}"
                 echo -e "Standard SSH command:"
@@ -3042,7 +2302,7 @@ SSH_port_forwarding() {
             ;;
         2)
             local cleared
-            cleared=$(${xui_folder}/x-ui setting -listenIP 0.0.0.0 2>&1)
+            cleared=$(${zui_folder}/z-ui setting -listenIP 0.0.0.0 2>&1)
             # Listening on every address is refused when an inbound holds the panel's port on one.
             if grep -Fxq "listen 0.0.0.0 set successfully" <<< "${cleared}"; then
                 echo -e "${green}Listen IP has been cleared.${plain}"
@@ -3062,7 +2322,7 @@ SSH_port_forwarding() {
     esac
 }
 
-# PostgreSQL service management (for panels configured with XUI_DB_TYPE=postgres).
+# PostgreSQL service management (for panels configured with ZUI_DB_TYPE=postgres).
 
 postgresql_installed() {
     command -v pg_lsclusters > /dev/null 2>&1 || command -v psql > /dev/null 2>&1 || command -v postgres > /dev/null 2>&1
@@ -3258,7 +2518,7 @@ pg_ensure_hba_password_auth() {
     local tmp
     tmp=$(mktemp) || return 1
     {
-        echo "# Added by 3x-ui: allow password logins for the panel database."
+        echo "# Added by Z-UI: allow password logins for the panel database."
         echo "host    ${pg_db}    all    127.0.0.1/32    md5"
         echo "host    ${pg_db}    all    ::1/128         md5"
         cat "${hba_file}"
@@ -3328,14 +2588,14 @@ pg_el_install_pgdg_server() {
     return 1
 }
 
-# Installs a local PostgreSQL server and creates a dedicated xui user/database.
+# Installs a local PostgreSQL server and creates a dedicated zui user/database.
 # Progress goes to stderr; on success the connection DSN is printed to stdout so
 # callers can capture it. Mirrors install_postgres_local() from install.sh, so the
 # panel can be set up without re-running the remote install script.
 pg_install_local() {
     local pg_user pg_pass pg_db pg_host pg_port
     pg_pass=$(gen_random_string 24)
-    pg_db="xui"
+    pg_db="zui"
     pg_host="127.0.0.1"
     pg_port="5432"
 
@@ -3474,7 +2734,7 @@ pg_client_major() {
 # major version is at least $1 (e.g. 17); with no argument any installed version
 # is accepted. Falls back to the official PostgreSQL package repository when the
 # distribution one is too old. Restoring a panel backup made by a newer pg_dump
-# needs this:   x-ui pgclient <major>
+# needs this:   z-ui pgclient <major>
 pg_upgrade_client() {
     local want="$1" have
     if [[ -n "$want" && ! "$want" =~ ^[0-9]+$ ]]; then
@@ -3562,16 +2822,16 @@ pg_upgrade_client() {
     return 0
 }
 
-# Writes XUI_DB_TYPE/XUI_DB_DSN into the service env file, preserving other entries.
+# Writes ZUI_DB_TYPE/ZUI_DB_DSN into the service env file, preserving other entries.
 pg_write_env() {
     local dsn="$1" envfile
-    envfile="$(xui_env_file_path)"
+    envfile="$(zui_env_file_path)"
     install -d -m 755 "$(dirname "$envfile")"
     touch "$envfile"
-    sed -i '/^XUI_DB_TYPE=/d; /^XUI_DB_DSN=/d' "$envfile"
+    sed -i '/^ZUI_DB_TYPE=/d; /^ZUI_DB_DSN=/d' "$envfile"
     {
-        echo "XUI_DB_TYPE=postgres"
-        echo "XUI_DB_DSN=${dsn}"
+        echo "ZUI_DB_TYPE=postgres"
+        echo "ZUI_DB_DSN=${dsn}"
     } >> "$envfile"
     chmod 600 "$envfile"
 }
@@ -3579,7 +2839,7 @@ pg_write_env() {
 pg_install_server_action() {
     if postgresql_installed; then
         LOGI "PostgreSQL already appears to be installed on this system."
-        confirm "Run setup anyway (ensures the xui database/user exist)?" "n" || return 0
+        confirm "Run setup anyway (ensures the zui database/user exist)?" "n" || return 0
     fi
     LOGI "Installing PostgreSQL server and creating a dedicated user/database..."
     local dsn
@@ -3598,8 +2858,8 @@ pg_install_server_action() {
 
 # Copies the current SQLite data into PostgreSQL, then switches the panel over.
 migrate_to_postgres() {
-    if [[ ! -x "${xui_folder}/x-ui" ]]; then
-        LOGE "x-ui is not installed."
+    if [[ ! -x "${zui_folder}/z-ui" ]]; then
+        LOGE "z-ui is not installed."
         return 1
     fi
     echo ""
@@ -3644,14 +2904,14 @@ migrate_to_postgres() {
 
     echo ""
     LOGI "Migrating data into PostgreSQL..."
-    if ! ${xui_folder}/x-ui migrate-db --dsn "$dsn"; then
+    if ! ${zui_folder}/z-ui migrate-db --dsn "$dsn"; then
         LOGE "Migration failed. The panel was NOT switched to PostgreSQL."
         start 0 > /dev/null 2>&1
         return 1
     fi
 
     pg_write_env "$dsn"
-    LOGI "Wrote database settings to $(xui_env_file_path) (XUI_DB_TYPE=postgres)."
+    LOGI "Wrote database settings to $(zui_env_file_path) (ZUI_DB_TYPE=postgres)."
     LOGI "Restarting panel on PostgreSQL..."
     restart 0
     sleep 1
@@ -3663,7 +2923,7 @@ migrate_to_postgres() {
 }
 
 postgresql_menu() {
-    echo -e "${green}\t1.${plain} ${green}Install${plain} PostgreSQL (server + client + xui db)"
+    echo -e "${green}\t1.${plain} ${green}Install${plain} PostgreSQL (server + client + zui db)"
     echo -e "${green}\t2.${plain} Migrate SQLite ${green}->${plain} PostgreSQL"
     echo -e "${green}\t3.${plain} Status (clusters & port 5432)"
     echo -e "${green}\t4.${plain} ${green}Start${plain} PostgreSQL"
@@ -3728,30 +2988,30 @@ postgresql_menu() {
 }
 
 # Convert between the panel's SQLite database and a portable .dump (SQL text)
-# file using the bundled x-ui binary. With no arguments it dumps the installed
+# file using the bundled z-ui binary. With no arguments it dumps the installed
 # panel database; an optional second argument overrides the output path.
-#   x-ui migrateDB [file.db|file.dump] [output]
+#   z-ui migrateDB [file.db|file.dump] [output]
 migrate_db() {
     local input="$1" output="$2"
-    local default_db="/etc/x-ui/x-ui.db"
-    local bin="${xui_folder}/x-ui"
+    local default_db="/etc/z-ui/z-ui.db"
+    local bin="${zui_folder}/z-ui"
 
     [[ -z "$input" ]] && input="$default_db"
 
     if [[ ! -x "$bin" ]]; then
-        LOGE "x-ui binary not found at ${bin}. Is the panel installed?"
+        LOGE "z-ui binary not found at ${bin}. Is the panel installed?"
         return 1
     fi
 
     if ! "$bin" migrate-db -h 2>&1 | grep -q -- '-dump'; then
-        LOGE "This x-ui build does not support .db <-> .dump conversion yet."
-        LOGE "Update the panel first (x-ui update) to a version with 'migrate-db --dump/--restore'."
+        LOGE "This z-ui build does not support .db <-> .dump conversion yet."
+        LOGE "Update the panel first (z-ui update) to a version with 'migrate-db --dump/--restore'."
         return 1
     fi
 
     if [[ ! -f "$input" ]]; then
         LOGE "Input file not found: ${input}"
-        echo -e "Usage: ${green}x-ui migrateDB [file.db|file.dump] [output]${plain}"
+        echo -e "Usage: ${green}z-ui migrateDB [file.db|file.dump] [output]${plain}"
         return 1
     fi
 
@@ -3788,8 +3048,8 @@ migrate_db() {
     else
         [[ -z "$output" ]] && output="${input%.*}.db"
         if [[ "$output" == "$default_db" ]] && check_status > /dev/null 2>&1; then
-            LOGE "Refusing to restore into the live database (${default_db}) while x-ui is running."
-            LOGE "Stop the panel first (x-ui stop) or choose a different output path."
+            LOGE "Refusing to restore into the live database (${default_db}) while z-ui is running."
+            LOGE "Stop the panel first (z-ui stop) or choose a different output path."
             return 1
         fi
         if [[ -f "$output" ]]; then
@@ -3811,7 +3071,7 @@ migrate_db() {
 # Interactive wrapper around migrate_db for the menu: prompts for the paths and
 # lets migrate_db auto-detect the direction.
 migrate_db_prompt() {
-    local default_db="/etc/x-ui/x-ui.db"
+    local default_db="/etc/z-ui/z-ui.db"
     local input output
     echo -e "Convert between a SQLite ${green}.db${plain} and a portable ${green}.dump${plain} (direction auto-detected)."
     read -rp "Input file [${default_db}]: " input
@@ -3822,34 +3082,31 @@ migrate_db_prompt() {
 
 show_usage() {
     echo -e "┌────────────────────────────────────────────────────────────────┐
-│  ${blue}x-ui control menu usages (subcommands):${plain}                       │
+│  ${blue}z-ui control menu usages (subcommands):${plain}                       │
 │                                                                │
-│  ${blue}x-ui${plain}                       - Admin Management Script          │
-│  ${blue}x-ui start${plain}                 - Start                            │
-│  ${blue}x-ui stop${plain}                  - Stop                             │
-│  ${blue}x-ui restart${plain}               - Restart                          │
-|  ${blue}x-ui restart-xray${plain}          - Restart Xray                     │
-│  ${blue}x-ui status${plain}                - Current Status                   │
-│  ${blue}x-ui settings${plain}              - Current Settings                 │
-│  ${blue}x-ui enable${plain}                - Enable Autostart on OS Startup   │
-│  ${blue}x-ui disable${plain}               - Disable Autostart on OS Startup  │
-│  ${blue}x-ui log${plain}                   - Check logs                       │
-│  ${blue}x-ui banlog${plain}                - Check Fail2ban ban logs          │
-│  ${blue}x-ui update${plain}                - Update                           │
-│  ${blue}x-ui update-dev${plain}            - Update to Dev channel (latest)   │
-│  ${blue}x-ui update-all-geofiles${plain}   - Update all geo files             │
-│  ${blue}x-ui migrateDB [file]${plain}      - Convert .db <-> .dump (SQLite)   │
-│  ${blue}x-ui pgclient [ver]${plain}        - Upgrade pg_dump/pg_restore tools │
-│  ${blue}x-ui legacy${plain}                - Legacy version                   │
-│  ${blue}x-ui install${plain}               - Install                          │
-│  ${blue}x-ui uninstall${plain}             - Uninstall                        │
+│  ${blue}z-ui${plain}                       - Admin Management Script          │
+│  ${blue}z-ui start${plain}                 - Start                            │
+│  ${blue}z-ui stop${plain}                  - Stop                             │
+│  ${blue}z-ui restart${plain}               - Restart                          │
+│  ${blue}z-ui status${plain}                - Current Status                   │
+│  ${blue}z-ui settings${plain}              - Current Settings                 │
+│  ${blue}z-ui enable${plain}                - Enable Autostart on OS Startup   │
+│  ${blue}z-ui disable${plain}               - Disable Autostart on OS Startup  │
+│  ${blue}z-ui log${plain}                   - Check logs                       │
+│  ${blue}z-ui update${plain}                - Update                           │
+│  ${blue}z-ui update-dev${plain}            - Update to Dev channel (latest)   │
+│  ${blue}z-ui migrateDB [file]${plain}      - Convert .db <-> .dump (SQLite)   │
+│  ${blue}z-ui pgclient [ver]${plain}        - Upgrade pg_dump/pg_restore tools │
+│  ${blue}z-ui legacy${plain}                - Legacy version                   │
+│  ${blue}z-ui install${plain}               - Install                          │
+│  ${blue}z-ui uninstall${plain}             - Uninstall                        │
 └────────────────────────────────────────────────────────────────┘"
 }
 
 show_menu() {
     echo -e "
 ╔────────────────────────────────────────────────╗
-│  ${green}3X-UI Panel Management Script${plain}                │
+│  ${green}Z-UI Panel Management Script${plain}                 │
 │  ${green}0.${plain} Exit Script                               │
 │────────────────────────────────────────────────│
 │  ${green}1.${plain} Install                                   │
@@ -3868,28 +3125,25 @@ show_menu() {
 │  ${green}12.${plain} Start                                    │
 │  ${green}13.${plain} Stop                                     │
 │  ${green}14.${plain} Restart                                  │
-|  ${green}15.${plain} Restart Xray                             │
-│  ${green}16.${plain} Check Status                             │
-│  ${green}17.${plain} Logs Management                          │
+│  ${green}15.${plain} Check Status                             │
+│  ${green}16.${plain} Logs Management                          │
 │────────────────────────────────────────────────│
-│  ${green}18.${plain} Enable Autostart                         │
-│  ${green}19.${plain} Disable Autostart                        │
+│  ${green}17.${plain} Enable Autostart                         │
+│  ${green}18.${plain} Disable Autostart                        │
 │────────────────────────────────────────────────│
-│  ${green}20.${plain} SSL Certificate Management               │
-│  ${green}21.${plain} Cloudflare SSL Certificate               │
-│  ${green}22.${plain} IP Limit Management                      │
-│  ${green}23.${plain} Firewall Management                      │
-│  ${green}24.${plain} SSH Port Forwarding Management           │
-│  ${green}25.${plain} PostgreSQL Management                    │
+│  ${green}19.${plain} SSL Certificate Management               │
+│  ${green}20.${plain} Cloudflare SSL Certificate               │
+│  ${green}21.${plain} Firewall Management                      │
+│  ${green}22.${plain} SSH Port Forwarding Management           │
+│  ${green}23.${plain} PostgreSQL Management                    │
 │────────────────────────────────────────────────│
-│  ${green}26.${plain} Enable BBR                               │
-│  ${green}27.${plain} Update Geo Files                         │
-│  ${green}28.${plain} Speedtest by Ookla                       │
-│  ${green}29.${plain} Librespeed                               │
+│  ${green}24.${plain} Enable BBR                               │
+│  ${green}25.${plain} Speedtest by Ookla                       │
+│  ${green}26.${plain} Librespeed                               │
 ╚────────────────────────────────────────────────╝
 "
     show_status
-    echo && read -rp "Please enter your selection [0-29]: " num
+    echo && read -rp "Please enter your selection [0-26]: " num
 
     case "${num}" in
         0)
@@ -3938,52 +3192,43 @@ show_menu() {
             check_install && restart
             ;;
         15)
-            check_install && restart_xray
-            ;;
-        16)
             check_install && status
             ;;
-        17)
+        16)
             check_install && show_log
             ;;
-        18)
+        17)
             check_install && enable
             ;;
-        19)
+        18)
             check_install && disable
             ;;
-        20)
+        19)
             ssl_cert_issue_main
             ;;
-        21)
+        20)
             ssl_cert_issue_CF
             ;;
-        22)
-            iplimit_main
-            ;;
-        23)
+        21)
             firewall_menu
             ;;
-        24)
+        22)
             SSH_port_forwarding
             ;;
-        25)
+        23)
             postgresql_menu
             ;;
-        26)
+        24)
             bbr_menu
             ;;
-        27)
-            update_geo
-            ;;
-        28)
+        25)
             run_speedtest
             ;;
-        29)
+        26)
             run_librespeed
             ;;
         *)
-            LOGE "Please enter the correct number [0-29]"
+            LOGE "Please enter the correct number [0-26]"
             ;;
     esac
 }
@@ -3998,9 +3243,6 @@ if [[ $# -gt 0 ]]; then
             ;;
         "restart")
             check_install 0 && restart 0
-            ;;
-        "restart-xray")
-            check_install 0 && restart_xray 0
             ;;
         "status")
             check_install 0 && status 0
@@ -4017,12 +3259,6 @@ if [[ $# -gt 0 ]]; then
         "log")
             check_install 0 && show_log 0
             ;;
-        "banlog")
-            check_install 0 && show_banlog 0
-            ;;
-        "setup-fail2ban")
-            setup_fail2ban_for_lifecycle "${2:-update}"
-            ;;
         "update")
             check_install 0 && update 0
             ;;
@@ -4037,12 +3273,6 @@ if [[ $# -gt 0 ]]; then
             ;;
         "uninstall")
             check_install 0 && uninstall 0
-            ;;
-        "update-all-geofiles")
-            geo_updated=0
-            if check_install 0 && update_all_geofiles 0; then
-                [[ $geo_updated -eq 0 ]] || restart 0
-            fi
             ;;
         "migrateDB")
             migrate_db "$2" "$3"

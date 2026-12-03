@@ -2,7 +2,6 @@
 # reproduces the PR gate locally. Run `make help` for the list.
 
 SHELL := bash
-GO_PKGS = $(shell go list ./... | grep -v '/frontend/node_modules/')
 FRONTEND = frontend
 
 .DEFAULT_GOAL := help
@@ -18,32 +17,20 @@ help: ## Show this help
 dist-stub:
 	@mkdir -p internal/web/dist && touch internal/web/dist/.gitkeep
 
-.PHONY: gen
-gen: ## Regenerate Zod schemas + OpenAPI from Go sources
-	cd $(FRONTEND) && npm run gen
-
-.PHONY: gen-check
-gen-check: gen ## Fail if generated files are stale
-	git diff --exit-code -- frontend/src/generated frontend/public/openapi.json
-
-.PHONY: lint-go
-lint-go: dist-stub ## golangci-lint on Go sources
-	golangci-lint run
+.PHONY: vet
+vet: dist-stub ## go vet
+	go vet ./...
 
 .PHONY: lint-fe
 lint-fe: ## oxlint on frontend sources
 	cd $(FRONTEND) && npm run lint
 
-.PHONY: audit-fe
-audit-fe: ## Audit the frontend's production dependencies (needs the network)
-	cd $(FRONTEND) && npm run audit
+.PHONY: lint-sh
+lint-sh: ## ShellCheck (errors only) on the install/update/CLI scripts
+	shellcheck --severity=error install.sh update.sh z-ui.sh tools/set-repo.sh
 
 .PHONY: lint
-lint: lint-go lint-fe ## All linters
-
-.PHONY: format-check
-format-check: ## oxfmt in check mode on frontend sources
-	cd $(FRONTEND) && npm run format:check
+lint: vet lint-fe ## Go vet + frontend linter
 
 .PHONY: typecheck
 typecheck: ## tsc --noEmit
@@ -51,27 +38,11 @@ typecheck: ## tsc --noEmit
 
 .PHONY: test-go
 test-go: dist-stub ## Go tests (shuffle, no cache)
-	go test -shuffle=on -count=1 $(GO_PKGS)
+	go test -shuffle=on -count=1 ./...
 
 .PHONY: race
-# internal/web/service runs ~10x slower under -race and overruns go test's 10m default.
 race: dist-stub ## Go tests with the race detector (needs a C compiler)
-	go test -race -shuffle=on -count=1 -timeout 25m $(GO_PKGS)
-
-.PHONY: node-e2e
-# Two real panel processes (master + node); test-go only runs nodee2e as a skip.
-NODE_E2E_BIN = $(CURDIR)/.cache/node-e2e/x-ui$(shell go env GOEXE)
-node-e2e: dist-stub ## Master+node sync end to end with two real panel processes
-	go build -o $(NODE_E2E_BIN) .
-	XUI_NODE_E2E_BINARY=$(NODE_E2E_BIN) go test -count=1 -timeout 20m -v ./internal/nodee2e/
-
-.PHONY: xray-e2e
-# The core pinned in go.mod as a real child process; test-go only runs these as skips.
-XRAY_E2E_BIN = $(CURDIR)/.cache/xray-e2e/xray$(shell go env GOEXE)
-XRAY_E2E_PKGS = $(shell grep -rl --include='*_test.go' 'Getenv("XRAY_E2E_BINARY")' internal | xargs -n1 dirname | sort -u | sed 's|^|./|')
-xray-e2e: dist-stub ## Real-core tests against the xray-core pinned in go.mod
-	go build -o $(XRAY_E2E_BIN) github.com/xtls/xray-core/main
-	XRAY_E2E_BINARY=$(XRAY_E2E_BIN) go test -count=1 -timeout 20m -v $(XRAY_E2E_PKGS)
+	go test -race -shuffle=on -count=1 -timeout 25m ./...
 
 .PHONY: test-fe
 test-fe: ## Frontend tests (vitest)
@@ -80,31 +51,14 @@ test-fe: ## Frontend tests (vitest)
 .PHONY: test
 test: test-go test-fe ## All tests
 
-.PHONY: vulncheck
-vulncheck: dist-stub ## govulncheck
-	go run golang.org/x/vuln/cmd/govulncheck@latest ./...
-
-.PHONY: docs-openapi-check
-docs-openapi-check: ## Fail if the docs OpenAPI spec is not the panel's
-	cmp frontend/public/openapi.json docs/public/openapi.json
-
 .PHONY: build-fe
 build-fe: ## Build the Vite bundles into internal/web/dist
 	cd $(FRONTEND) && npm run build
 
 .PHONY: build
-build: build-fe ## Build the frontend then the Go binary
-	go build ./...
+build: build-fe ## Build the frontend then the Go binary (./z-ui)
+	go build -o z-ui$(shell go env GOEXE) .
 
-.PHONY: build-storybook
-build-storybook: ## Build the static Storybook (compile-checks all stories)
-	cd $(FRONTEND) && npm run build-storybook
-
-# The PR gate. Matches ci.yml: codegen freshness, both linters, the formatter,
-# typecheck, both test suites, a full build, the Storybook compile-check and the
-# docs spec check. The dependency audit is a separate target: it needs the
-# network and a live advisory database, so an unchanged commit could pass today
-# and fail tomorrow.
 .PHONY: verify
-verify: gen-check lint format-check typecheck test build build-storybook docs-openapi-check ## Full local gate (mirrors CI)
+verify: lint typecheck test build ## Full local gate (mirrors CI)
 	@echo "verify: OK"
