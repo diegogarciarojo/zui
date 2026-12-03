@@ -60,19 +60,10 @@
   "overrides": [
     {
       "files": [
-        "src/pages/settings/**/*.tsx",
-        "src/pages/xray/**/*.tsx"
+        "src/pages/settings/**/*.tsx"
       ],
       "rules": {
         "input-number/no-synthetic-clear": "error"
-      }
-    },
-    {
-      "files": [
-        "src/pages/xray/**/*Modal.tsx"
-      ],
-      "rules": {
-        "input-number/no-synthetic-clear": "off"
       }
     },
     {

@@ -1,7 +1,6 @@
 package random
 
 import (
-	"encoding/base64"
 	"testing"
 )
 
@@ -38,26 +37,5 @@ func TestNum_InRange(t *testing.T) {
 				t.Fatalf("Num(%d) returned %d, out of [0, %d)", upper, v, upper)
 			}
 		}
-	}
-}
-
-func TestBase64Bytes_DecodesToRequestedSize(t *testing.T) {
-	for _, n := range []int{1, 16, 32, 64} {
-		out := Base64Bytes(n)
-		decoded, err := base64.StdEncoding.DecodeString(out)
-		if err != nil {
-			t.Fatalf("Base64Bytes(%d) produced invalid base64 %q: %v", n, out, err)
-		}
-		if len(decoded) != n {
-			t.Fatalf("Base64Bytes(%d) decoded to %d bytes", n, len(decoded))
-		}
-	}
-}
-
-func TestBase64Bytes_Random(t *testing.T) {
-	a := Base64Bytes(32)
-	b := Base64Bytes(32)
-	if a == b {
-		t.Fatalf("two consecutive Base64Bytes(32) calls produced identical output: %q", a)
 	}
 }

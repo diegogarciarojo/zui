@@ -54,7 +54,7 @@ func applyGCPercent() string {
 
 // applyMemoryLimit sets the soft limit only from an explicit budget: GOMEMLIMIT
 // env (left to the runtime), ZUI_MEMORY_LIMIT in MiB, or a real cgroup limit at
-// 90% to leave headroom for non-heap and the xray child. No budget -> Go default.
+// 90% to leave headroom for non-heap memory. No budget -> Go default.
 func applyMemoryLimit() (int64, string) {
 	if strings.TrimSpace(os.Getenv("GOMEMLIMIT")) != "" {
 		return 0, "GOMEMLIMIT env (handled by the Go runtime)"

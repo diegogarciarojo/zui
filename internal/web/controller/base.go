@@ -1,5 +1,5 @@
 // Package controller provides HTTP request handlers and controllers for the Z-UI web management panel.
-// It handles routing, authentication, and API endpoints for managing Xray inbounds, settings, and more.
+// It handles routing, authentication, and API endpoints for managing ZenithProxy proxies, settings, and more.
 package controller
 
 import (

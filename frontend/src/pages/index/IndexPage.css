@@ -429,7 +429,7 @@
 /* — system strip — */
 
 /* tracks follow SystemStrip's cell order:
-   uptime (xray | os) · panel (memory | threads) · ip addresses */
+   uptime (panel | os) · panel (memory | threads) · ip addresses */
 .ov-strip-grid {
   display: grid;
   grid-template-columns: minmax(max-content, 1.2fr) minmax(max-content, 1.2fr) minmax(0, 1.6fr);
